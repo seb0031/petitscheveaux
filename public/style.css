@@ -322,14 +322,15 @@ input:focus { border-color: var(--b); outline: none; }
   width: 76px;
   height: 76px;
   padding: 9px;
-  background: #fff;
+  background: linear-gradient(145deg, #fff 55%, #e7e5f3);
   border: 4px solid var(--c);
   border-radius: 20px;
-  box-shadow: 0 4px 0 var(--cd);
+  box-shadow: inset 0 -4px 0 rgba(30, 35, 71, .1), 0 4px 0 var(--cd);
   cursor: pointer;
 }
 .die i { margin: 14%; border-radius: 50%; }
-.die i.on { background: var(--cd); }
+.die i.on { background: #262a50; box-shadow: inset 0 1px 2px rgba(255, 255, 255, .25); }
+.die.idle i.on { opacity: .4; }   /* avant le premier lancer : dé visible mais atténué */
 .die.rolling { animation: shake .9s linear; }
 @keyframes shake {
   0%   { transform: rotate(0) translateY(0); }
@@ -393,6 +394,41 @@ input:focus { border-color: var(--b); outline: none; }
 .net.show { transform: translateY(0); }
 .pawn.leaving .body { opacity: 0; transform: scale(.15); transition: transform .35s ease-in, opacity .35s ease-in; }
 
+/* ---------- Réactions rapides ---------- */
+.reactions { display: flex; gap: 10px; }
+.react-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 0;
+  font-size: 24px;
+  line-height: 1;
+  background: var(--panel-2);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: transform .08s ease;
+}
+.react-btn:active { transform: scale(.9); }
+.reactions.hot .react-btn { animation: nudge .6s ease-in-out 3; }
+@keyframes nudge { 50% { transform: translateY(-5px) scale(1.1); } }
+.result .reactions { margin: 0 0 18px; }
+.react-layer { position: fixed; inset: 0; z-index: 90; overflow: hidden; pointer-events: none; }
+.float {
+  position: absolute;
+  bottom: 14%;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  animation: floatUp 2.4s ease-out forwards;
+}
+.float b { font-size: 46px; font-weight: 400; line-height: 1; }
+.float span { padding: 2px 10px; color: var(--on); font-size: 13px; font-weight: 600; background: var(--c); border-radius: 999px; }
+@keyframes floatUp {
+  0%   { transform: translateY(20px) scale(.4); opacity: 0; }
+  15%  { transform: translateY(0) scale(1.15); opacity: 1; }
+  100% { transform: translateY(-38vh) scale(1); opacity: 0; }
+}
+
 /* ---------- Message d'erreur ---------- */
 #toast {
   position: fixed;
@@ -415,6 +451,6 @@ input:focus { border-color: var(--b); outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .pawn, .btn { transition: none; }
-  .pawn .body.hop, .die.rolling { animation: none; }
+  .pawn .body.hop, .die.rolling, .reactions.hot .react-btn { animation: none; }
   .pawn.valid .body { animation: none; box-shadow: 0 .5cqw 0 var(--cd), 0 0 0 .8cqw #fff, 0 0 2cqw 1cqw var(--c); }
 }

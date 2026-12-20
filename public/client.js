@@ -12,6 +12,7 @@
   const DICE_MS = 900;     // durée de l'animation du dé
   const GLYPH = '\u265E\uFE0E';
   const OUT = 62;          // cheval sorti du jeu
+  const REACTIONS = ['👏', '😱', '😂'];
   const FACES = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
   // Parcours extérieur : 56 cases rondes dans le sens horaire (14 par couleur)
@@ -197,6 +198,7 @@
       ding() { tone({ f: 880, d: 0.18, v: 0.22 }); tone({ t: 0.12, f: 1320, d: 0.28, v: 0.2 }); },
       choose() { tone({ f: 660, d: 0.09, type: 'triangle', v: 0.18 }); },
       nomove() { tone({ f: 220, f2: 130, d: 0.3, type: 'triangle', v: 0.22 }); },
+      pop() { tone({ f: 500, f2: 900, d: 0.09, v: 0.18 }); },
       join() { tone({ f: 600, f2: 900, d: 0.1, v: 0.2 }); tone({ t: 0.09, f: 900, f2: 1200, d: 0.12, v: 0.18 }); },
       start() { [0, 4, 7, 12].forEach((n, i) => tone({ t: i * 0.1, f: note(n + 12), d: 0.2, type: 'square', v: 0.1 })); },
       win() {
@@ -221,6 +223,44 @@
         if (!muted) { ensure(); fx.click(); }
         return muted;
       },
+    };
+  })();
+
+  /* =====================================================================
+   *  Alerte de tour : titre qui clignote quand l'onglet n'est pas au premier plan,
+   *  et vibration (téléphones Android, page visible : les navigateurs bloquent
+   *  la vibration d'une page en arrière-plan).
+   * ===================================================================== */
+  const Alert = (() => {
+    const base = document.title;
+    let flash = null;
+    const away = () => document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
+    function buzz() {
+      try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* non supporté */ }
+    }
+    function unflash() {
+      clearInterval(flash);
+      flash = null;
+      document.title = base;
+    }
+    function startFlash() {
+      if (flash) return;
+      let alt = false;
+      const tick = () => { alt = !alt; document.title = alt ? '\uD83C\uDFB2 À toi de jouer !' : base; };
+      tick();
+      flash = setInterval(tick, 1000);
+    }
+    // Retour sur la page alors que c'est toujours à nous de jouer : on arrête le clignotement et on vibre
+    function back() {
+      if (!flash) return;
+      unflash();
+      buzz();
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
+    window.addEventListener('focus', back);
+    return {
+      turn() { buzz(); if (away()) startFlash(); },
+      stop() { if (flash) unflash(); },
     };
   })();
 
@@ -321,7 +361,8 @@
     die.innerHTML = '';
     pips = [];
     for (let i = 0; i < 9; i++) pips.push(el('i', '', die));
-    setFace(0);
+    die.classList.add('idle');
+    setFace(5);   // dé visible dès le départ (atténué tant qu'il n'a pas été lancé)
   }
   function setFace(n) {
     pips.forEach((p, i) => p.classList.toggle('on', (FACES[n] || []).includes(i)));
@@ -368,6 +409,7 @@
     if (ev.captures && ev.captures.length) {
       const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]);
       Sound.play('capture');
+      flashReactions();
       hit.forEach((h) => h.classList.add('hit'));
       await sleep(380);
       ev.captures.forEach((cp, i) => {
@@ -456,8 +498,9 @@
   function renderDie() {
     const s = S.snap;
     const die = $('die');
-    die.className = 'die c' + (s ? s.turn : 0);
-    setFace(s && s.dice ? s.dice : 0);
+    const rolled = !!(s && s.dice);
+    die.className = 'die c' + (s ? s.turn : 0) + (rolled ? '' : ' idle');
+    setFace(rolled ? s.dice : 5);
   }
 
   function renderPlayers() {
@@ -508,6 +551,25 @@
     $('overlay').classList.remove('hidden');
   }
   const hideOverlay = () => $('overlay').classList.add('hidden');
+
+  /* ---------- Réactions rapides ---------- */
+  function flashReactions() {
+    document.querySelectorAll('.reactions').forEach((box) => {
+      box.classList.add('hot');
+      setTimeout(() => box.classList.remove('hot'), 2200);
+    });
+  }
+
+  function showReaction(r) {
+    const layer = $('react-layer');
+    const f = el('div', 'float c' + r.color, layer);
+    f.style.left = 12 + Math.random() * 70 + '%';
+    el('b', '', f).textContent = r.emoji;
+    el('span', '', f).textContent = r.name;
+    Sound.play('pop');
+    while (layer.children.length > 12) layer.removeChild(layer.firstChild);
+    setTimeout(() => f.remove(), 2600);
+  }
 
   /* ---------- Salon ---------- */
   function renderLobby() {
@@ -578,6 +640,8 @@
     S.pid = null;
     S.busy = false;
     S.waiting = false;
+    alertPrev = null;
+    Alert.stop();
     hideOverlay();
     showScreen('home');
   }
@@ -683,7 +747,20 @@
     else if (snap.phase === 'roll' && !(event && event.type === 'start') && !(prev && !prev.over && prev.phase === 'roll' && prev.turn === snap.turn)) Sound.play('ding');
   }
 
-  socket.on('game', (msg) => enqueue(async () => {
+  // Alerte dès la réception du message (sans attendre les animations, ralenties en arrière-plan)
+  let alertPrev = null;
+  function notifyTurn(snap) {
+    const mine = !snap.over && snap.phase === 'roll' && snap.turn === myColor();
+    const wasMine = !!alertPrev && !alertPrev.over && alertPrev.phase === 'roll' && alertPrev.turn === snap.turn;
+    if (mine && !wasMine) Alert.turn();
+    else if (!mine) Alert.stop();
+    alertPrev = snap;
+  }
+
+  socket.on('reaction', showReaction);
+
+  socket.on('game', (msg) => { notifyTurn(msg.snap); enqueue(handleGame(msg)); });
+  const handleGame = (msg) => async () => {
     const { snap, event } = msg;
     const prev = S.snap;
     showScreen('game');
@@ -710,7 +787,7 @@
       if (snap.over) showOverlay(snap);
     }
     cues(snap, prev, event);
-  }));
+  };
 
   /* =====================================================================
    *  Interface
@@ -766,6 +843,23 @@
   try { $('name').value = localStorage.getItem('pc_name') || ''; } catch (e) { /* ignoré */ }
   const invited = new URLSearchParams(location.search).get('room');
   if (invited) $('code').value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+
+  // Boutons de réaction (partie et écran de fin)
+  let reactCooldown = false;
+  document.querySelectorAll('.reactions').forEach((box) => {
+    REACTIONS.forEach((emoji) => {
+      const b = el('button', 'react-btn', box);
+      b.type = 'button';
+      b.textContent = emoji;
+      b.setAttribute('aria-label', 'Réaction ' + emoji);
+      b.addEventListener('click', () => {
+        if (reactCooldown || !socket.connected) return;
+        reactCooldown = true;
+        setTimeout(() => { reactCooldown = false; }, 500);
+        socket.emit('react', emoji);
+      });
+    });
+  });
 
   // Son : le navigateur exige un geste de l'utilisateur avant de jouer de l'audio
   ['pointerup', 'touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), { passive: true }));

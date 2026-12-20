@@ -39,8 +39,10 @@ const FAST = process.env.PC_FAST === '1';
 const DICE_MS = FAST ? 0 : 900;         // durée de l'animation du dé côté client
 const NO_MOVE_MS = FAST ? 5 : 1500;     // pause avant de passer le tour si aucun coup
 const AUTO_MS = FAST ? 5 : 1600;        // délai de jeu automatique d'un joueur déconnecté
-const AUTO_GRACE_MS = FAST ? 0 : 20000; // temps laissé à un joueur déconnecté pour revenir avant qu'on joue à sa place
+const AUTO_GRACE_MS = FAST ? 1500 : 20000; // temps laissé à un joueur déconnecté pour revenir avant qu'on joue à sa place
 const LOBBY_GRACE_MS = 30 * 1000;
+const REACTIONS = ['👏', '😱', '😂'];    // réactions rapides autorisées
+const KEEP_AWAKE_MS = Number(process.env.KEEP_AWAKE_MS) || 10 * 60 * 1000;
 const ROOM_IDLE_MS = 5 * 60 * 1000;
 
 /* =====================================================================
@@ -547,6 +549,16 @@ io.on('connection', (socket) => {
     startNewGame(room);
   });
 
+  // Réactions rapides : un emoji visible par toute la salle
+  socket.on('react', (emoji) => {
+    const { room, player } = ctx(socket);
+    if (!room || !REACTIONS.includes(emoji)) return;
+    const now = Date.now();
+    if (now - (player.lastReact || 0) < 400) return;   // anti-spam
+    player.lastReact = now;
+    io.to(room.code).emit('reaction', { pid: player.pid, name: player.name, color: player.color, emoji });
+  });
+
   // Test de connexion côté client (passage Wi-Fi <-> 4G)
   socket.on('hb', (ack) => { if (typeof ack === 'function') ack(true); });
 
@@ -596,7 +608,17 @@ process.on('uncaughtException', (err) => console.error('uncaughtException', err)
 process.on('unhandledRejection', (err) => console.error('unhandledRejection', err));
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`Petits chevaux : serveur lancé sur le port ${PORT}`));
+  server.listen(PORT, () => {
+    console.log(`Petits chevaux : serveur lancé sur le port ${PORT}`);
+    // Render (offre gratuite) met le service en veille après 15 min sans requête entrante :
+    // une fois réveillé, le serveur s'appelle lui-même par son adresse publique pour rester éveillé.
+    // RENDER_EXTERNAL_URL est fournie automatiquement par Render. Désactivation : KEEP_AWAKE=0.
+    const self = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+    if (self && process.env.KEEP_AWAKE !== '0' && typeof fetch === 'function') {
+      setInterval(() => { fetch(self + '/healthz').catch(() => {}); }, KEEP_AWAKE_MS).unref();
+      console.log(`Anti-veille actif : ping de ${self}/healthz toutes les ${Math.round(KEEP_AWAKE_MS / 60000)} min`);
+    }
+  });
 }
 
 module.exports = { computeMove, validMoves, newGame, ringIndex, server, io, OUT, rooms };

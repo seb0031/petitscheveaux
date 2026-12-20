@@ -14,6 +14,7 @@
 <body>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="net" class="net" role="status" aria-live="polite"></div>
+  <div id="react-layer" class="react-layer" aria-hidden="true"></div>
 
   <!-- ===== Accueil ===== -->
   <main id="screen-home" class="screen active">
@@ -81,6 +82,8 @@
           <button id="btn-roll" class="btn primary" type="button" disabled>Lancer le dé</button>
         </div>
 
+        <div class="reactions" role="group" aria-label="Réactions rapides"></div>
+
         <ul id="game-players" class="plist"></ul>
         <ol id="log" class="log" aria-label="Journal de la partie"></ol>
       </aside>
@@ -90,6 +93,7 @@
       <div class="card result">
         <h2 id="overlay-title">Partie terminée</h2>
         <ol id="rank-list" class="rank"></ol>
+        <div class="reactions" role="group" aria-label="Réactions rapides"></div>
         <button id="btn-replay" class="btn primary" type="button">Rejouer</button>
         <button id="btn-leave-end" class="btn ghost" type="button">Quitter la salle</button>
       </div>
