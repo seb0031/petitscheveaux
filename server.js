@@ -624,7 +624,7 @@ if (require.main === module) {
 }
 
 module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
-```[cite: 8]
+```[cite: 7]
 
 ### 2. `public/client.js`
 
@@ -632,6 +632,9 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
 (() => {
   'use strict';
 
+  /* =====================================================================
+   *  Géométrie du plateau (grille 15x15, lignes/colonnes 0..14)
+   * ===================================================================== */
   const COLOR_NAMES = ['Jaune', 'Bleu', 'Rouge', 'Vert'];
   const START_OFFSET = [0, 14, 28, 42];
   const GOAL_OUT = 62;
@@ -685,6 +688,9 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     return STAIRS[color][pos - 56];
   }
 
+  /* =====================================================================
+   *  Utilitaires
+   * ===================================================================== */
   const $ = (id) => document.getElementById(id);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function el(tag, cls, parent) {
@@ -717,6 +723,9 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
   }
 
+  /* =====================================================================
+   *  Effets sonores (Web Audio API)
+   * ===================================================================== */
   let audioCtx = null;
   let muted = false;
   try { muted = localStorage.getItem('pc_muted') === '1'; } catch (e) { /* ignoré */ }
@@ -1211,6 +1220,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   buildDie();
   buildBoard();
 })();
-```[cite: 7]
+```[cite: 8]
 
-Tu peux coller directement dans `server.js` et `public/client.js`, commit + push, puis vérifier le démarrage sur Render.
+Vérifie en local avec `node -c server.js` puis commit + push sur `main`.
