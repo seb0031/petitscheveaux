@@ -48,6 +48,7 @@ button:focus-visible, input:focus-visible, .pawn:focus-visible {
 #screen-game { padding: max(8px, env(safe-area-inset-top)) 8px max(12px, env(safe-area-inset-bottom)); }
 
 .card {
+  position: relative;
   max-width: 440px;
   margin: 5vh auto 0;
   padding: 28px 24px;
@@ -359,6 +360,38 @@ input:focus { border-color: var(--b); outline: none; }
 .rank .pname { font-weight: 600; }
 .rank li:first-child .pmeta { color: inherit; opacity: .8; }
 .result .btn + .btn { margin-top: 8px; }
+
+/* ---------- Son et connexion ---------- */
+.sound-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 21px;
+  line-height: 1;
+  background: var(--panel-2);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.card .sound-btn { position: absolute; top: 16px; right: 16px; }
+.tl-actions { display: flex; align-items: center; gap: 8px; }
+.net {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 120;
+  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+  color: #2b2300;
+  font-weight: 600;
+  text-align: center;
+  background: var(--y);
+  transform: translateY(-110%);
+  transition: transform .2s ease;
+}
+.net.show { transform: translateY(0); }
+.pawn.leaving .body { opacity: 0; transform: scale(.15); transition: transform .35s ease-in, opacity .35s ease-in; }
 
 /* ---------- Message d'erreur ---------- */
 #toast {

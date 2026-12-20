@@ -13,15 +13,17 @@
 </head>
 <body>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="net" class="net" role="status" aria-live="polite"></div>
 
   <!-- ===== Accueil ===== -->
   <main id="screen-home" class="screen active">
     <section class="card home">
+      <button class="sound-btn" type="button"></button>
       <div class="pawn-row" aria-hidden="true">
         <span class="mini c0">&#9822;&#xFE0E;</span><span class="mini c1">&#9822;&#xFE0E;</span><span class="mini c2">&#9822;&#xFE0E;</span><span class="mini c3">&#9822;&#xFE0E;</span>
       </div>
       <h1>Petits chevaux</h1>
-      <p class="lead">Jouez à 2, 3 ou 4 depuis un téléphone ou un ordinateur. Sortez vos chevaux avec un 6 et montez l'escalier au dé exact.</p>
+      <p class="lead">Jouez à 2, 3 ou 4 depuis un téléphone ou un ordinateur. Sortez vos chevaux avec un 6, montez l'escalier au dé exact, puis faites un 6 sur la dernière marche pour les sortir du jeu.</p>
 
       <label for="name">Ton pseudo</label>
       <input id="name" type="text" maxlength="16" autocomplete="nickname" placeholder="Ex. Léa">
@@ -39,6 +41,7 @@
   <!-- ===== Salon d'attente ===== -->
   <main id="screen-lobby" class="screen">
     <section class="card lobby">
+      <button class="sound-btn" type="button"></button>
       <h2>Salon d'attente</h2>
       <p class="hint">Partage ce code pour inviter jusqu'à 3 amis.</p>
       <div class="code-box">
@@ -68,7 +71,7 @@
       <aside class="side">
         <div class="topline">
           <span>Salle <b id="game-code">----</b></span>
-          <button id="btn-leave-game" class="btn ghost small" type="button">Quitter</button>
+          <span class="tl-actions"><button class="sound-btn" type="button"></button><button id="btn-leave-game" class="btn ghost small" type="button">Quitter</button></span>
         </div>
 
         <div class="status"><span id="status-chip" class="dot c0"></span><span id="status-text">Préparation de la partie…</span></div>

@@ -6,26 +6,30 @@
    * ===================================================================== */
   const COLOR_NAMES = ['Jaune', 'Bleu', 'Rouge', 'Vert'];
   const START_OFFSET = [0, 14, 28, 42];
-  const GOAL_OUT = 62;
   const CELL = 100 / 15;   // taille d'une case, en % du plateau
   const PAWN = 6;          // taille d'un pion, en % du plateau
   const STEP_MS = 230;     // durée d'un saut de case
   const DICE_MS = 900;     // durée de l'animation du dé
   const GLYPH = '\u265E\uFE0E';
+  const OUT = 62;          // cheval sorti du jeu
   const FACES = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
   // Parcours extérieur : 56 cases rondes dans le sens horaire (14 par couleur)
   const RING = [];
   const ring = (r, c) => RING.push([r, c]);
+  // Jaune : (6,0) -> (6,6) -> (0,6) -> (0,7)
   for (let c = 0; c <= 6; c++) ring(6, c);
   for (let r = 5; r >= 0; r--) ring(r, 6);
   ring(0, 7);
+  // Bleu : (0,8) -> (6,8) -> (6,14) -> (7,14)
   for (let r = 0; r <= 6; r++) ring(r, 8);
   for (let c = 9; c <= 14; c++) ring(6, c);
   ring(7, 14);
+  // Rouge : (8,14) -> (8,8) -> (14,8) -> (14,7)
   for (let c = 14; c >= 8; c--) ring(8, c);
   for (let r = 9; r <= 14; r++) ring(r, 8);
   ring(14, 7);
+  // Vert : (14,6) -> (8,6) -> (8,0) -> (7,0)
   for (let r = 14; r >= 8; r--) ring(r, 6);
   for (let c = 5; c >= 0; c--) ring(8, c);
   ring(7, 0);
@@ -40,23 +44,14 @@
   // Écuries 6x6 (coin haut-gauche) et emplacements des 4 chevaux
   const STABLES = [[0, 0], [0, 9], [9, 9], [9, 0]];
   const SLOTS = [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]];
-  const OUT_SLOTS = [
-    [6.4, 6.4],   // Jaune
-    [6.4, 7.6],   // Bleu
-    [7.6, 7.6],   // Rouge
-    [7.6, 6.4],   // Vert
-  ];
 
   const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+  /** Coordonnées [ligne, colonne] (éventuellement fractionnaires) d'un cheval. */
   function coordsOf(color, pos, horse) {
     if (pos === -1) return [STABLES[color][0] + SLOTS[horse][0], STABLES[color][1] + SLOTS[horse][1]];
     if (pos <= 55) return RING[(START_OFFSET[color] + pos) % 56];
-    if (pos >= GOAL_OUT) {
-      const [r, c] = OUT_SLOTS[color];
-      const off = (horse - 1.5) * 0.22;
-      return [r + off * 0.35, c + off];
-    }
+    if (pos >= OUT) return [7, 7];   // sorti du jeu : on file au centre du plateau
     return STAIRS[color][pos - 56];
   }
 
@@ -89,59 +84,145 @@
   let toastTimer;
   function toast(msg) {
     const t = $('toast');
-    if (!t) return;
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
   }
 
-  /* =====================================================================
-   *  Effets sonores (Web Audio API, sans fichiers externes)
-   * ===================================================================== */
-  let audioCtx = null;
-  let muted = false;
-  try { muted = localStorage.getItem('pc_muted') === '1'; } catch (e) { /* ignoré */ }
-
-  function unlockAudio() {
-    if (muted) return;
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    if (!audioCtx) audioCtx = new Ctx();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-  }
-
-  function tone(freq, duration, type = 'sine', gainPeak = 0.08, delay = 0) {
-    if (muted || !audioCtx || audioCtx.state !== 'running') return;
-    const now = audioCtx.currentTime + delay;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
-  }
-
-  const sfx = {
-    diceTick: () => tone(520 + Math.random() * 140, 0.04, 'triangle', 0.05),
-    hop:      () => tone(340, 0.06, 'sine', 0.05),
-    exitOut:  () => { tone(523, 0.12, 'triangle', 0.09, 0); tone(784, 0.18, 'triangle', 0.09, 0.09); },
-    capture:  () => { tone(240, 0.14, 'sawtooth', 0.07, 0); tone(140, 0.2, 'sawtooth', 0.07, 0.08); },
-    win:      () => {
-      [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.09, i * 0.1));
-    },
-  };
-
-  document.addEventListener('pointerdown', unlockAudio, { passive: true });
-
   function showScreen(name) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + name));
   }
+
+  /* =====================================================================
+   *  Effets sonores (synthétisés avec Web Audio : aucun fichier à charger)
+   * ===================================================================== */
+  const Sound = (() => {
+    let ctx = null;
+    let master = null;
+    let noiseBuf = null;
+    let muted = false;
+    try { muted = localStorage.getItem('pc_muted') === '1'; } catch (e) { /* ignoré */ }
+
+    function ensure() {
+      try {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          ctx = new AC();
+          master = ctx.createGain();
+          master.gain.value = 0.7;
+          master.connect(ctx.destination);
+        }
+        if (ctx.state && ctx.state !== 'running') {
+          const r = ctx.resume();
+          if (r && r.catch) r.catch(() => {});
+        }
+        return ctx;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function tone(o) {
+      const c = muted ? null : ensure();
+      if (!c) return;
+      const t0 = c.currentTime + (o.t || 0);
+      const d = o.d || 0.12;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = o.type || 'sine';
+      osc.frequency.setValueAtTime(o.f, t0);
+      if (o.f2) osc.frequency.exponentialRampToValueAtTime(o.f2, t0 + d);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(o.v || 0.25, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + d + 0.03);
+    }
+
+    function noise(o) {
+      const c = muted ? null : ensure();
+      if (!c) return;
+      if (!noiseBuf) {
+        noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 0.5), c.sampleRate);
+        const data = noiseBuf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      const t0 = c.currentTime + (o.t || 0);
+      const d = o.d || 0.05;
+      const src = c.createBufferSource();
+      src.buffer = noiseBuf;
+      const f = c.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = o.f || 2500;
+      f.Q.value = o.q || 1;
+      const g = c.createGain();
+      g.gain.setValueAtTime(o.v || 0.3, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      src.connect(f);
+      f.connect(g);
+      g.connect(master);
+      src.start(t0);
+      src.stop(t0 + d + 0.02);
+    }
+
+    const note = (n) => 440 * Math.pow(2, (n - 9) / 12);   // n = demi-tons au-dessus du do central
+
+    const fx = {
+      click() { tone({ f: 900, f2: 600, d: 0.05, type: 'triangle', v: 0.12 }); },
+      roll() {   // dé qui roule puis se pose
+        [0, 0.07, 0.15, 0.24, 0.34, 0.46, 0.6, 0.76].forEach((t) => {
+          noise({ t, d: 0.05, f: 1400 + Math.random() * 2600, q: 2, v: 0.28 });
+          tone({ t, f: 180 + Math.random() * 120, f2: 90, d: 0.05, type: 'square', v: 0.05 });
+        });
+        tone({ t: 0.86, f: 160, f2: 55, d: 0.14, type: 'sine', v: 0.35 });
+        noise({ t: 0.86, d: 0.06, f: 800, v: 0.25 });
+      },
+      six() { [12, 16, 19, 24].forEach((n, i) => tone({ t: i * 0.07, f: note(n), d: 0.16, type: 'triangle', v: 0.22 })); },
+      hop() { const f = 480 + Math.random() * 60; tone({ f, f2: f * 1.5, d: 0.08, type: 'sine', v: 0.2 }); },
+      leave() { tone({ f: 260, f2: 900, d: 0.18, type: 'triangle', v: 0.25 }); noise({ d: 0.12, f: 4000, q: 0.8, v: 0.12 }); },
+      capture() {
+        tone({ f: 520, f2: 70, d: 0.4, type: 'sawtooth', v: 0.2 });
+        noise({ d: 0.18, f: 1200, q: 0.7, v: 0.35 });
+        tone({ t: 0.12, f: 300, f2: 60, d: 0.3, type: 'square', v: 0.1 });
+      },
+      stair(step) { const f = note(4 + (step || 1) * 2); tone({ f, d: 0.18, type: 'triangle', v: 0.28 }); tone({ f: f * 2, d: 0.12, v: 0.08 }); },
+      out() {   // un cheval sort du jeu
+        [12, 16, 19, 24, 28].forEach((n, i) => tone({ t: i * 0.09, f: note(n), d: 0.22, type: 'triangle', v: 0.26 }));
+        tone({ t: 0.5, f: note(31), d: 0.5, type: 'sine', v: 0.2 });
+      },
+      ding() { tone({ f: 880, d: 0.18, v: 0.22 }); tone({ t: 0.12, f: 1320, d: 0.28, v: 0.2 }); },
+      choose() { tone({ f: 660, d: 0.09, type: 'triangle', v: 0.18 }); },
+      nomove() { tone({ f: 220, f2: 130, d: 0.3, type: 'triangle', v: 0.22 }); },
+      join() { tone({ f: 600, f2: 900, d: 0.1, v: 0.2 }); tone({ t: 0.09, f: 900, f2: 1200, d: 0.12, v: 0.18 }); },
+      start() { [0, 4, 7, 12].forEach((n, i) => tone({ t: i * 0.1, f: note(n + 12), d: 0.2, type: 'square', v: 0.1 })); },
+      win() {
+        [[12, 0, 0.12], [12, 0.14, 0.12], [12, 0.28, 0.12], [16, 0.42, 0.3], [19, 0.75, 0.18], [16, 0.95, 0.12], [19, 1.1, 0.6]].forEach(([n, t, d]) => {
+          tone({ t, f: note(n), d, type: 'square', v: 0.12 });
+          tone({ t, f: note(n - 12), d, type: 'triangle', v: 0.2 });
+        });
+      },
+      lose() { [[19, 0], [16, 0.2], [12, 0.4], [7, 0.65]].forEach(([n, t]) => tone({ t, f: note(n), d: 0.3, type: 'triangle', v: 0.2 })); },
+    };
+
+    return {
+      play(name, arg) {
+        if (muted || !fx[name]) return;
+        try { fx[name](arg); } catch (e) { /* le son ne doit jamais bloquer le jeu */ }
+      },
+      unlock() { if (!muted) ensure(); },
+      isMuted: () => muted,
+      toggle() {
+        muted = !muted;
+        try { localStorage.setItem('pc_muted', muted ? '1' : '0'); } catch (e) { /* ignoré */ }
+        if (!muted) { ensure(); fx.click(); }
+        return muted;
+      },
+    };
+  })();
 
   /* =====================================================================
    *  État
@@ -149,10 +230,10 @@
   const S = {
     token: getToken(),
     pid: null,
-    room: null,
-    snap: null,
-    busy: false,
-    waiting: false,
+    room: null,     // { code, state, hostPid, players }
+    snap: null,     // dernier état de partie reçu
+    busy: false,    // animation en cours
+    waiting: false, // action envoyée, réponse du serveur attendue
   };
 
   const sortedPlayers = () => (S.room ? S.room.players.slice().sort((a, b) => a.color - b.color) : []);
@@ -183,7 +264,6 @@
 
   function buildBoard() {
     const grid = $('grid');
-    if (!grid) return;
     grid.innerHTML = '';
 
     STABLES.forEach(([r, c], k) => {
@@ -196,11 +276,11 @@
     RING.forEach(([r, c], i) => {
       const seg = Math.floor(i / 14);
       const k = i % 14;
-      const col = k === 13 ? (seg + 1) % 4 : seg;
+      const col = k === 13 ? (seg + 1) % 4 : seg;   // dernière case : couleur de l'escalier qu'elle dessert
       const cell = el('div', 'cell c' + col, grid);
       place(cell, r, c);
       const dot = el('i', 'dot-r', cell);
-      if (k === 0) {
+      if (k === 0) {                                // case départ avec flèche blanche
         dot.innerHTML = ARROW;
         dot.firstChild.style.transform = 'rotate(' + seg * 90 + 'deg)';
       }
@@ -238,7 +318,6 @@
   let pips = [];
   function buildDie() {
     const die = $('die');
-    if (!die) return;
     die.innerHTML = '';
     pips = [];
     for (let i = 0; i < 9; i++) pips.push(el('i', '', die));
@@ -249,16 +328,16 @@
   }
   async function animateDice(value, color) {
     const die = $('die');
-    if (!die) return;
     die.className = 'die c' + color + ' rolling';
+    Sound.play('roll');
     const t0 = performance.now();
     while (performance.now() - t0 < DICE_MS) {
       setFace(1 + Math.floor(Math.random() * 6));
-      sfx.diceTick();
       await sleep(80);
     }
     die.classList.remove('rolling');
     setFace(value);
+    if (value === 6) Sound.play('six');
   }
 
   /* =====================================================================
@@ -266,31 +345,32 @@
    * ===================================================================== */
   async function animateMove(ev) {
     const p = pawns[ev.color + '-' + ev.horse];
-    if (!p) return;
     p.classList.add('moving');
     for (const pos of ev.path) {
       const [r, c] = coordsOf(ev.color, pos, ev.horse);
       setPawn(p, r, c);
+      if (ev.from === -1) Sound.play('leave');
+      else if (pos === OUT) Sound.play('out');
+      else if (pos > 55) Sound.play('stair', pos - 55);
+      else Sound.play('hop');
       const body = p.firstChild;
-      if (body) {
-        body.classList.remove('hop');
-        void body.offsetWidth;
-        body.classList.add('hop');
-      }
-      sfx.hop();
+      body.classList.remove('hop');
+      void body.offsetWidth;
+      body.classList.add('hop');
       await sleep(STEP_MS);
+    }
+    if (ev.to === OUT) {            // le cheval disparaît au centre du plateau
+      p.classList.add('leaving');
+      await sleep(380);
     }
     p.classList.remove('moving');
 
-    if (ev.to >= GOAL_OUT) sfx.exitOut();
-
     if (ev.captures && ev.captures.length) {
-      sfx.capture();
-      const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]).filter(Boolean);
+      const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]);
+      Sound.play('capture');
       hit.forEach((h) => h.classList.add('hit'));
       await sleep(380);
       ev.captures.forEach((cp, i) => {
-        if (!hit[i]) return;
         const [r, c] = coordsOf(cp.color, -1, cp.horse);
         hit[i].classList.remove('hit');
         hit[i].classList.add('slow');
@@ -313,7 +393,6 @@
   function renderPawns(instant) {
     if (!boardBuilt) return;
     const grid = $('grid');
-    if (!grid) return;
     const s = S.snap;
     const horses = s ? s.horses : fallbackHorses();
     const mc = myColor();
@@ -322,10 +401,10 @@
     for (let c = 0; c < 4; c++) {
       for (let h = 0; h < 4; h++) {
         const p = pawns[c + '-' + h];
-        if (!p) continue;
         const hs = horses[c];
-        if (!hs) { p.style.display = 'none'; continue; }
+        if (!hs || hs[h] === OUT) { p.style.display = 'none'; p.classList.remove('valid'); continue; }
         p.style.display = '';
+        p.classList.remove('leaving');
         const [r, col] = coordsOf(c, hs[h], h);
         setPawn(p, r, col);
         const valid = canPick && c === mc && s.valid.includes(h);
@@ -358,7 +437,6 @@
     const s = S.snap;
     const chip = $('status-chip');
     const txt = $('status-text');
-    if (!chip || !txt) return;
     if (!s) { txt.textContent = 'Préparation de la partie…'; return; }
     chip.className = 'dot c' + s.turn;
     if (s.over) { txt.textContent = 'Partie terminée'; return; }
@@ -378,14 +456,12 @@
   function renderDie() {
     const s = S.snap;
     const die = $('die');
-    if (!die) return;
     die.className = 'die c' + (s ? s.turn : 0);
     setFace(s && s.dice ? s.dice : 0);
   }
 
   function renderPlayers() {
     const ul = $('game-players');
-    if (!ul) return;
     ul.innerHTML = '';
     for (const p of sortedPlayers()) {
       const hs = S.snap && S.snap.horses[p.color];
@@ -394,13 +470,12 @@
       el('span', 'dot', li);
       el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
       if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
-      if (hs) el('span', 'pmeta', li).textContent = 'sortis ' + hs.filter((q) => q >= GOAL_OUT).length + '/4';
+      if (hs) el('span', 'pmeta', li).textContent = 'sortis ' + hs.filter((q) => q === OUT).length + '/4';
     }
   }
 
   function renderLog() {
     const ol = $('log');
-    if (!ol) return;
     ol.innerHTML = '';
     const lines = S.snap ? S.snap.log.slice().reverse() : [];
     lines.forEach((t) => { el('li', '', ol).textContent = t; });
@@ -408,110 +483,92 @@
 
   function renderAll(instant) {
     if (!S.room) return;
-    const codeEl = $('game-code');
-    if (codeEl) codeEl.textContent = S.room.code;
+    $('game-code').textContent = S.room.code;
     renderPawns(instant);
     renderDie();
     renderStatus();
     renderPlayers();
     renderLog();
-    const rollBtn = $('btn-roll');
-    if (rollBtn) rollBtn.disabled = !canRoll();
+    $('btn-roll').disabled = !canRoll();
   }
 
   function showOverlay(snap) {
     const rk = snap.ranking || [];
     const list = $('rank-list');
-    const title = $('overlay-title');
-    const overlay = $('overlay');
-    if (!list || !title || !overlay) return;
     list.innerHTML = '';
     const winner = rk[0];
-    if (winner) sfx.win();
-    title.textContent = !winner ? 'Partie terminée'
+    $('overlay-title').textContent = !winner ? 'Partie terminée'
       : winner.color === myColor() ? 'Bravo, tu as gagné !' : winner.name + ' remporte la partie !';
     rk.forEach((r, i) => {
       const li = el('li', 'c' + r.color, list);
       el('span', 'place', li).textContent = i === 0 ? '1er' : (i + 1) + 'e';
       el('span', 'pname', li).textContent = r.name;
-      el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'sortis ' + r.home + '/4';
+      el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'sortis ' + r.done + '/4';
     });
-    overlay.classList.remove('hidden');
+    $('overlay').classList.remove('hidden');
   }
-  const hideOverlay = () => {
-    const overlay = $('overlay');
-    if (overlay) overlay.classList.add('hidden');
-  };
+  const hideOverlay = () => $('overlay').classList.add('hidden');
 
+  /* ---------- Salon ---------- */
   function renderLobby() {
     const room = S.room;
     if (!room) return;
-    const codeEl = $('lobby-code');
-    if (codeEl) codeEl.textContent = room.code;
+    $('lobby-code').textContent = room.code;
 
     const list = $('lobby-players');
-    if (list) {
-      list.innerHTML = '';
-      for (const p of sortedPlayers()) {
-        const li = el('li', 'c' + p.color, list);
-        el('span', 'dot', li);
-        el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
-        if (p.pid === room.hostPid) el('span', 'tag', li).textContent = 'hôte';
-        if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
-      }
+    list.innerHTML = '';
+    for (const p of sortedPlayers()) {
+      const li = el('li', 'c' + p.color, list);
+      el('span', 'dot', li);
+      el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
+      if (p.pid === room.hostPid) el('span', 'tag', li).textContent = 'hôte';
+      if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
     }
 
     const picker = $('color-picker');
-    if (picker) {
-      picker.innerHTML = '';
-      for (let k = 0; k < 4; k++) {
-        const owner = room.players.find((p) => p.color === k);
-        const b = el('button', 'swatch c' + k, picker);
-        b.type = 'button';
-        el('span', 'disc', b).textContent = GLYPH;
-        el('small', '', b).textContent = owner ? owner.name : COLOR_NAMES[k];
-        b.setAttribute('aria-label', COLOR_NAMES[k] + (owner ? ' (pris par ' + owner.name + ')' : ''));
-        if (owner && owner.pid === S.pid) b.classList.add('mine');
-        else if (owner) b.disabled = true;
-        b.addEventListener('click', () => socket.emit('chooseColor', k));
-      }
+    picker.innerHTML = '';
+    for (let k = 0; k < 4; k++) {
+      const owner = room.players.find((p) => p.color === k);
+      const b = el('button', 'swatch c' + k, picker);
+      b.type = 'button';
+      el('span', 'disc', b).textContent = GLYPH;
+      el('small', '', b).textContent = owner ? owner.name : COLOR_NAMES[k];
+      b.setAttribute('aria-label', COLOR_NAMES[k] + (owner ? ' (pris par ' + owner.name + ')' : ''));
+      if (owner && owner.pid === S.pid) b.classList.add('mine');
+      else if (owner) b.disabled = true;
+      b.addEventListener('click', () => send('chooseColor', k));
     }
 
     const isHost = room.hostPid === S.pid;
     const host = room.players.find((p) => p.pid === room.hostPid);
-    const startBtn = $('btn-start');
-    const hint = $('lobby-hint');
-    if (startBtn) {
-      startBtn.hidden = !isHost;
-      startBtn.disabled = !(isHost && room.players.length >= 2);
-    }
-    if (hint) {
-      hint.textContent = isHost
-        ? (room.players.length < 2 ? 'Il faut au moins 2 joueurs pour lancer la partie.' : 'Lance la partie quand tout le monde est là.')
-        : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
-    }
+    $('btn-start').hidden = !isHost;
+    $('btn-start').disabled = !(isHost && room.players.length >= 2);
+    $('lobby-hint').textContent = isHost
+      ? (room.players.length < 2 ? 'Il faut au moins 2 joueurs pour lancer la partie.' : 'Lance la partie quand tout le monde est là.')
+      : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
   }
 
+  /* =====================================================================
+   *  Actions du joueur
+   * ===================================================================== */
   function lockWaiting() {
     S.waiting = true;
     renderAll();
-    setTimeout(() => {
+    setTimeout(() => {          // garde-fou si le serveur ignore l'action
       if (S.waiting) { S.waiting = false; renderAll(); }
     }, 3000);
   }
 
   function doRoll() {
     if (!canRoll()) return;
-    unlockAudio();
-    socket.emit('roll');
+    if (!send('roll')) return;
     lockWaiting();
   }
 
   function onPawnClick(e) {
     const p = e.currentTarget;
     if (!p.classList.contains('valid') || S.busy || S.waiting) return;
-    unlockAudio();
-    socket.emit('move', { horse: Number(p.dataset.horse) });
+    if (!send('move', { horse: Number(p.dataset.horse) })) return;
     lockWaiting();
   }
 
@@ -526,16 +583,64 @@
   }
 
   function leave() {
-    socket.emit('leaveRoom');
+    socket.emit('leaveRoom', { token: S.token });   // mis en attente si la connexion est coupée
     resetToHome();
   }
 
-  const socket = io();
+  /* =====================================================================
+   *  Réseau
+   * ===================================================================== */
+  const socket = io({ reconnectionDelay: 400, reconnectionDelayMax: 2500, timeout: 8000 });
 
   let chain = Promise.resolve();
   const enqueue = (fn) => { chain = chain.then(fn).catch((e) => console.error(e)); };
 
-  socket.on('connect', () => socket.emit('rejoin', { token: S.token }));
+  /** Envoie une action au serveur, sauf si la connexion est coupée. */
+  function send(event, data) {
+    if (!socket.connected) {
+      toast('Connexion en cours de rétablissement… réessaie dans un instant.');
+      checkConnection();
+      return false;
+    }
+    socket.emit(event, data);
+    return true;
+  }
+
+  const netEl = $('net');
+  function setNet(down) {
+    netEl.textContent = down ? 'Connexion perdue : reconnexion en cours…' : '';
+    netEl.classList.toggle('show', down);
+  }
+
+  /* Passage Wi-Fi <-> 4G : le navigateur ne signale pas toujours la coupure.
+     On vérifie donc la connexion dès que le réseau change ou que la page revient au premier plan. */
+  let checking = false;
+  function checkConnection() {
+    if (!socket.connected) { socket.connect(); return; }
+    if (checking) return;
+    checking = true;
+    socket.timeout(3500).emit('hb', (err) => {
+      checking = false;
+      if (err) {                    // pas de réponse : connexion morte, on la refait
+        setNet(true);
+        socket.disconnect();
+        socket.connect();
+      } else {
+        setNet(false);
+      }
+    });
+  }
+  window.addEventListener('online', checkConnection);
+  window.addEventListener('offline', () => setNet(true));
+  window.addEventListener('pageshow', checkConnection);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkConnection(); });
+  if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', checkConnection);
+  setInterval(() => { if (document.visibilityState === 'visible') checkConnection(); }, 20000);
+
+  // À chaque (re)connexion on reprend sa place : le serveur renvoie la salle et l'état de la partie
+  socket.on('connect', () => { setNet(false); socket.emit('rejoin', { token: S.token }); });
+  socket.on('disconnect', () => setNet(true));
+  socket.on('connect_error', () => setNet(true));
   socket.on('session', (d) => { S.pid = d.pid; });
   socket.on('errorMsg', (m) => { S.waiting = false; toast(m); renderAll(); });
   socket.on('left', resetToHome);
@@ -547,8 +652,10 @@
   });
 
   socket.on('room', (room) => enqueue(() => {
+    const prev = S.room;
     S.room = room;
     if (room.state === 'lobby') {
+      if (prev && prev.code === room.code && prev.state === 'lobby' && room.players.length > prev.players.length) Sound.play('join');
       S.snap = null;
       hideOverlay();
       showScreen('lobby');
@@ -560,8 +667,25 @@
     }
   }));
 
+  /** Sons d'ambiance liés à l'état de la partie. */
+  function cues(snap, prev, event) {
+    const mc = myColor();
+    if (snap.over) {
+      if (event && event.type !== 'sync') {
+        const w = snap.ranking && snap.ranking[0];
+        Sound.play(w && w.color === mc ? 'win' : 'lose');
+      }
+      return;
+    }
+    if (event && event.type === 'roll' && snap.phase === 'nomove') Sound.play('nomove');
+    if (snap.turn !== mc) return;
+    if (snap.phase === 'move' && event && event.type === 'roll') Sound.play('choose');
+    else if (snap.phase === 'roll' && !(event && event.type === 'start') && !(prev && !prev.over && prev.phase === 'roll' && prev.turn === snap.turn)) Sound.play('ding');
+  }
+
   socket.on('game', (msg) => enqueue(async () => {
     const { snap, event } = msg;
+    const prev = S.snap;
     showScreen('game');
     if (!boardBuilt) buildBoard();
     S.busy = true;
@@ -572,6 +696,7 @@
         if (event.type === 'start' || event.type === 'sync') {
           hideOverlay();
           instant = true;
+          if (event.type === 'start') Sound.play('start');
         } else if (event.type === 'roll') {
           await animateDice(event.value, event.color);
         } else if (event.type === 'move') {
@@ -584,53 +709,41 @@
       renderAll(instant);
       if (snap.over) showOverlay(snap);
     }
+    cues(snap, prev, event);
   }));
 
+  /* =====================================================================
+   *  Interface
+   * ===================================================================== */
   function getName() {
-    const input = $('name');
-    const n = input ? input.value.trim() : '';
+    const n = $('name').value.trim();
     if (!n) {
       toast('Entre un pseudo pour continuer.');
-      if (input) input.focus();
+      $('name').focus();
       return null;
     }
     try { localStorage.setItem('pc_name', n); } catch (e) { /* stockage indisponible */ }
     return n;
   }
 
-  const on = (id, ev, fn) => {
-    const node = $(id);
-    if (node) node.addEventListener(ev, fn);
-  };
-
-  on('btn-create', 'click', () => {
+  $('btn-create').addEventListener('click', () => {
     const name = getName();
-    if (name) socket.emit('createRoom', { name, token: S.token });
+    if (name) send('createRoom', { name, token: S.token });
   });
 
   function join() {
     const name = getName();
     if (!name) return;
-    const codeInput = $('code');
-    const code = codeInput ? codeInput.value.trim().toUpperCase() : '';
-    if (code.length !== 4) {
-      toast('Le code de la salle comporte 4 lettres.');
-      if (codeInput) codeInput.focus();
-      return;
-    }
-    socket.emit('joinRoom', { name, code, token: S.token });
+    const code = $('code').value.trim().toUpperCase();
+    if (code.length !== 4) { toast('Le code de la salle comporte 4 lettres.'); $('code').focus(); return; }
+    send('joinRoom', { name, code, token: S.token });
   }
-  on('btn-join', 'click', join);
-  on('code', 'input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
-  on('code', 'keydown', (e) => { if (e.key === 'Enter') join(); });
-  on('name', 'keydown', (e) => {
-    if (e.key === 'Enter') {
-      const b = $('btn-create');
-      if (b) b.click();
-    }
-  });
+  $('btn-join').addEventListener('click', join);
+  $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+  $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-create').click(); });
 
-  on('btn-copy', 'click', async () => {
+  $('btn-copy').addEventListener('click', async () => {
     if (!S.room) return;
     const link = location.origin + '/?room=' + S.room.code;
     try {
@@ -641,21 +754,34 @@
     }
   });
 
-  on('btn-start', 'click', () => socket.emit('startGame'));
-  on('btn-leave-lobby', 'click', leave);
-  on('btn-leave-game', 'click', leave);
-  on('btn-leave-end', 'click', leave);
-  on('btn-replay', 'click', () => socket.emit('restart'));
-  on('btn-roll', 'click', doRoll);
-  on('die', 'click', doRoll);
+  $('btn-start').addEventListener('click', () => send('startGame'));
+  $('btn-leave-lobby').addEventListener('click', leave);
+  $('btn-leave-game').addEventListener('click', leave);
+  $('btn-leave-end').addEventListener('click', leave);
+  $('btn-replay').addEventListener('click', () => send('restart'));
+  $('btn-roll').addEventListener('click', doRoll);
+  $('die').addEventListener('click', doRoll);
 
-  try {
-    const nameInput = $('name');
-    if (nameInput) nameInput.value = localStorage.getItem('pc_name') || '';
-  } catch (e) { /* ignoré */ }
+  // Pseudo mémorisé et code de salle fourni par un lien d'invitation
+  try { $('name').value = localStorage.getItem('pc_name') || ''; } catch (e) { /* ignoré */ }
   const invited = new URLSearchParams(location.search).get('room');
-  const codeInput = $('code');
-  if (invited && codeInput) codeInput.value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  if (invited) $('code').value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+
+  // Son : le navigateur exige un geste de l'utilisateur avant de jouer de l'audio
+  ['pointerup', 'touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), { passive: true }));
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest ? e.target.closest('.btn, .swatch') : null;
+    if (t && !t.disabled && t.id !== 'btn-roll') Sound.play('click');
+  });
+  function renderSoundButtons() {
+    document.querySelectorAll('.sound-btn').forEach((b) => {
+      b.textContent = Sound.isMuted() ? '\uD83D\uDD07' : '\uD83D\uDD0A';
+      b.setAttribute('aria-pressed', String(!Sound.isMuted()));
+      b.setAttribute('aria-label', Sound.isMuted() ? 'Activer le son' : 'Couper le son');
+    });
+  }
+  document.querySelectorAll('.sound-btn').forEach((b) => b.addEventListener('click', () => { Sound.toggle(); renderSoundButtons(); }));
+  renderSoundButtons();
 
   buildDie();
   buildBoard();
