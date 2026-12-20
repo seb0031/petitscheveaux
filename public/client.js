@@ -17,19 +17,15 @@
   // Parcours extérieur : 56 cases rondes dans le sens horaire (14 par couleur)
   const RING = [];
   const ring = (r, c) => RING.push([r, c]);
-  // Jaune : (6,0) -> (6,6) -> (0,6) -> (0,7)
   for (let c = 0; c <= 6; c++) ring(6, c);
   for (let r = 5; r >= 0; r--) ring(r, 6);
   ring(0, 7);
-  // Bleu : (0,8) -> (6,8) -> (6,14) -> (7,14)
   for (let r = 0; r <= 6; r++) ring(r, 8);
   for (let c = 9; c <= 14; c++) ring(6, c);
   ring(7, 14);
-  // Rouge : (8,14) -> (8,8) -> (14,8) -> (14,7)
   for (let c = 14; c >= 8; c--) ring(8, c);
   for (let r = 9; r <= 14; r++) ring(r, 8);
   ring(14, 7);
-  // Vert : (14,6) -> (8,6) -> (8,0) -> (7,0)
   for (let r = 14; r >= 8; r--) ring(r, 6);
   for (let c = 5; c >= 0; c--) ring(8, c);
   ring(7, 0);
@@ -44,7 +40,6 @@
   // Écuries 6x6 (coin haut-gauche) et emplacements des 4 chevaux
   const STABLES = [[0, 0], [0, 9], [9, 9], [9, 0]];
   const SLOTS = [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]];
-  // Zone « sortis » autour du centre pour les chevaux à pos >= 62
   const OUT_SLOTS = [
     [6.4, 6.4],   // Jaune
     [6.4, 7.6],   // Bleu
@@ -54,7 +49,6 @@
 
   const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  /** Coordonnées [ligne, colonne] (éventuellement fractionnaires) d'un cheval. */
   function coordsOf(color, pos, horse) {
     if (pos === -1) return [STABLES[color][0] + SLOTS[horse][0], STABLES[color][1] + SLOTS[horse][1]];
     if (pos <= 55) return RING[(START_OFFSET[color] + pos) % 56];
@@ -95,6 +89,7 @@
   let toastTimer;
   function toast(msg) {
     const t = $('toast');
+    if (!t) return;
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
@@ -154,10 +149,10 @@
   const S = {
     token: getToken(),
     pid: null,
-    room: null,     // { code, state, hostPid, players }
-    snap: null,     // dernier état de partie reçu
-    busy: false,    // animation en cours
-    waiting: false, // action envoyée, réponse du serveur attendue
+    room: null,
+    snap: null,
+    busy: false,
+    waiting: false,
   };
 
   const sortedPlayers = () => (S.room ? S.room.players.slice().sort((a, b) => a.color - b.color) : []);
@@ -188,6 +183,7 @@
 
   function buildBoard() {
     const grid = $('grid');
+    if (!grid) return;
     grid.innerHTML = '';
 
     STABLES.forEach(([r, c], k) => {
@@ -200,11 +196,11 @@
     RING.forEach(([r, c], i) => {
       const seg = Math.floor(i / 14);
       const k = i % 14;
-      const col = k === 13 ? (seg + 1) % 4 : seg;   // dernière case : couleur de l'escalier qu'elle dessert
+      const col = k === 13 ? (seg + 1) % 4 : seg;
       const cell = el('div', 'cell c' + col, grid);
       place(cell, r, c);
       const dot = el('i', 'dot-r', cell);
-      if (k === 0) {                                // case départ avec flèche blanche
+      if (k === 0) {
         dot.innerHTML = ARROW;
         dot.firstChild.style.transform = 'rotate(' + seg * 90 + 'deg)';
       }
@@ -242,6 +238,7 @@
   let pips = [];
   function buildDie() {
     const die = $('die');
+    if (!die) return;
     die.innerHTML = '';
     pips = [];
     for (let i = 0; i < 9; i++) pips.push(el('i', '', die));
@@ -252,6 +249,7 @@
   }
   async function animateDice(value, color) {
     const die = $('die');
+    if (!die) return;
     die.className = 'die c' + color + ' rolling';
     const t0 = performance.now();
     while (performance.now() - t0 < DICE_MS) {
@@ -268,14 +266,17 @@
    * ===================================================================== */
   async function animateMove(ev) {
     const p = pawns[ev.color + '-' + ev.horse];
+    if (!p) return;
     p.classList.add('moving');
     for (const pos of ev.path) {
       const [r, c] = coordsOf(ev.color, pos, ev.horse);
       setPawn(p, r, c);
       const body = p.firstChild;
-      body.classList.remove('hop');
-      void body.offsetWidth;
-      body.classList.add('hop');
+      if (body) {
+        body.classList.remove('hop');
+        void body.offsetWidth;
+        body.classList.add('hop');
+      }
       sfx.hop();
       await sleep(STEP_MS);
     }
@@ -285,10 +286,11 @@
 
     if (ev.captures && ev.captures.length) {
       sfx.capture();
-      const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]);
+      const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]).filter(Boolean);
       hit.forEach((h) => h.classList.add('hit'));
       await sleep(380);
       ev.captures.forEach((cp, i) => {
+        if (!hit[i]) return;
         const [r, c] = coordsOf(cp.color, -1, cp.horse);
         hit[i].classList.remove('hit');
         hit[i].classList.add('slow');
@@ -311,6 +313,7 @@
   function renderPawns(instant) {
     if (!boardBuilt) return;
     const grid = $('grid');
+    if (!grid) return;
     const s = S.snap;
     const horses = s ? s.horses : fallbackHorses();
     const mc = myColor();
@@ -319,6 +322,7 @@
     for (let c = 0; c < 4; c++) {
       for (let h = 0; h < 4; h++) {
         const p = pawns[c + '-' + h];
+        if (!p) continue;
         const hs = horses[c];
         if (!hs) { p.style.display = 'none'; continue; }
         p.style.display = '';
@@ -354,6 +358,7 @@
     const s = S.snap;
     const chip = $('status-chip');
     const txt = $('status-text');
+    if (!chip || !txt) return;
     if (!s) { txt.textContent = 'Préparation de la partie…'; return; }
     chip.className = 'dot c' + s.turn;
     if (s.over) { txt.textContent = 'Partie terminée'; return; }
@@ -373,12 +378,14 @@
   function renderDie() {
     const s = S.snap;
     const die = $('die');
+    if (!die) return;
     die.className = 'die c' + (s ? s.turn : 0);
     setFace(s && s.dice ? s.dice : 0);
   }
 
   function renderPlayers() {
     const ul = $('game-players');
+    if (!ul) return;
     ul.innerHTML = '';
     for (const p of sortedPlayers()) {
       const hs = S.snap && S.snap.horses[p.color];
@@ -393,6 +400,7 @@
 
   function renderLog() {
     const ol = $('log');
+    if (!ol) return;
     ol.innerHTML = '';
     const lines = S.snap ? S.snap.log.slice().reverse() : [];
     lines.forEach((t) => { el('li', '', ol).textContent = t; });
@@ -400,22 +408,27 @@
 
   function renderAll(instant) {
     if (!S.room) return;
-    $('game-code').textContent = S.room.code;
+    const codeEl = $('game-code');
+    if (codeEl) codeEl.textContent = S.room.code;
     renderPawns(instant);
     renderDie();
     renderStatus();
     renderPlayers();
     renderLog();
-    $('btn-roll').disabled = !canRoll();
+    const rollBtn = $('btn-roll');
+    if (rollBtn) rollBtn.disabled = !canRoll();
   }
 
   function showOverlay(snap) {
     const rk = snap.ranking || [];
     const list = $('rank-list');
+    const title = $('overlay-title');
+    const overlay = $('overlay');
+    if (!list || !title || !overlay) return;
     list.innerHTML = '';
     const winner = rk[0];
     if (winner) sfx.win();
-    $('overlay-title').textContent = !winner ? 'Partie terminée'
+    title.textContent = !winner ? 'Partie terminée'
       : winner.color === myColor() ? 'Bravo, tu as gagné !' : winner.name + ' remporte la partie !';
     rk.forEach((r, i) => {
       const li = el('li', 'c' + r.color, list);
@@ -423,56 +436,66 @@
       el('span', 'pname', li).textContent = r.name;
       el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'sortis ' + r.home + '/4';
     });
-    $('overlay').classList.remove('hidden');
+    overlay.classList.remove('hidden');
   }
-  const hideOverlay = () => $('overlay').classList.add('hidden');
+  const hideOverlay = () => {
+    const overlay = $('overlay');
+    if (overlay) overlay.classList.add('hidden');
+  };
 
-  /* ---------- Salon ---------- */
   function renderLobby() {
     const room = S.room;
     if (!room) return;
-    $('lobby-code').textContent = room.code;
+    const codeEl = $('lobby-code');
+    if (codeEl) codeEl.textContent = room.code;
 
     const list = $('lobby-players');
-    list.innerHTML = '';
-    for (const p of sortedPlayers()) {
-      const li = el('li', 'c' + p.color, list);
-      el('span', 'dot', li);
-      el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
-      if (p.pid === room.hostPid) el('span', 'tag', li).textContent = 'hôte';
-      if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
+    if (list) {
+      list.innerHTML = '';
+      for (const p of sortedPlayers()) {
+        const li = el('li', 'c' + p.color, list);
+        el('span', 'dot', li);
+        el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
+        if (p.pid === room.hostPid) el('span', 'tag', li).textContent = 'hôte';
+        if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
+      }
     }
 
     const picker = $('color-picker');
-    picker.innerHTML = '';
-    for (let k = 0; k < 4; k++) {
-      const owner = room.players.find((p) => p.color === k);
-      const b = el('button', 'swatch c' + k, picker);
-      b.type = 'button';
-      el('span', 'disc', b).textContent = GLYPH;
-      el('small', '', b).textContent = owner ? owner.name : COLOR_NAMES[k];
-      b.setAttribute('aria-label', COLOR_NAMES[k] + (owner ? ' (pris par ' + owner.name + ')' : ''));
-      if (owner && owner.pid === S.pid) b.classList.add('mine');
-      else if (owner) b.disabled = true;
-      b.addEventListener('click', () => socket.emit('chooseColor', k));
+    if (picker) {
+      picker.innerHTML = '';
+      for (let k = 0; k < 4; k++) {
+        const owner = room.players.find((p) => p.color === k);
+        const b = el('button', 'swatch c' + k, picker);
+        b.type = 'button';
+        el('span', 'disc', b).textContent = GLYPH;
+        el('small', '', b).textContent = owner ? owner.name : COLOR_NAMES[k];
+        b.setAttribute('aria-label', COLOR_NAMES[k] + (owner ? ' (pris par ' + owner.name + ')' : ''));
+        if (owner && owner.pid === S.pid) b.classList.add('mine');
+        else if (owner) b.disabled = true;
+        b.addEventListener('click', () => socket.emit('chooseColor', k));
+      }
     }
 
     const isHost = room.hostPid === S.pid;
     const host = room.players.find((p) => p.pid === room.hostPid);
-    $('btn-start').hidden = !isHost;
-    $('btn-start').disabled = !(isHost && room.players.length >= 2);
-    $('lobby-hint').textContent = isHost
-      ? (room.players.length < 2 ? 'Il faut au moins 2 joueurs pour lancer la partie.' : 'Lance la partie quand tout le monde est là.')
-      : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
+    const startBtn = $('btn-start');
+    const hint = $('lobby-hint');
+    if (startBtn) {
+      startBtn.hidden = !isHost;
+      startBtn.disabled = !(isHost && room.players.length >= 2);
+    }
+    if (hint) {
+      hint.textContent = isHost
+        ? (room.players.length < 2 ? 'Il faut au moins 2 joueurs pour lancer la partie.' : 'Lance la partie quand tout le monde est là.')
+        : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
+    }
   }
 
-  /* =====================================================================
-   *  Actions du joueur
-   * ===================================================================== */
   function lockWaiting() {
     S.waiting = true;
     renderAll();
-    setTimeout(() => {          // garde-fou si le serveur ignore l'action
+    setTimeout(() => {
       if (S.waiting) { S.waiting = false; renderAll(); }
     }, 3000);
   }
@@ -507,9 +530,6 @@
     resetToHome();
   }
 
-  /* =====================================================================
-   *  Réseau
-   * ===================================================================== */
   const socket = io();
 
   let chain = Promise.resolve();
@@ -566,21 +586,24 @@
     }
   }));
 
-  /* =====================================================================
-   *  Interface
-   * ===================================================================== */
   function getName() {
-    const n = $('name').value.trim();
+    const input = $('name');
+    const n = input ? input.value.trim() : '';
     if (!n) {
       toast('Entre un pseudo pour continuer.');
-      $('name').focus();
+      if (input) input.focus();
       return null;
     }
     try { localStorage.setItem('pc_name', n); } catch (e) { /* stockage indisponible */ }
     return n;
   }
 
-  $('btn-create').addEventListener('click', () => {
+  const on = (id, ev, fn) => {
+    const node = $(id);
+    if (node) node.addEventListener(ev, fn);
+  };
+
+  on('btn-create', 'click', () => {
     const name = getName();
     if (name) socket.emit('createRoom', { name, token: S.token });
   });
@@ -588,16 +611,26 @@
   function join() {
     const name = getName();
     if (!name) return;
-    const code = $('code').value.trim().toUpperCase();
-    if (code.length !== 4) { toast('Le code de la salle comporte 4 lettres.'); $('code').focus(); return; }
+    const codeInput = $('code');
+    const code = codeInput ? codeInput.value.trim().toUpperCase() : '';
+    if (code.length !== 4) {
+      toast('Le code de la salle comporte 4 lettres.');
+      if (codeInput) codeInput.focus();
+      return;
+    }
     socket.emit('joinRoom', { name, code, token: S.token });
   }
-  $('btn-join').addEventListener('click', join);
-  $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
-  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
-  $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-create').click(); });
+  on('btn-join', 'click', join);
+  on('code', 'input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+  on('code', 'keydown', (e) => { if (e.key === 'Enter') join(); });
+  on('name', 'keydown', (e) => {
+    if (e.key === 'Enter') {
+      const b = $('btn-create');
+      if (b) b.click();
+    }
+  });
 
-  $('btn-copy').addEventListener('click', async () => {
+  on('btn-copy', 'click', async () => {
     if (!S.room) return;
     const link = location.origin + '/?room=' + S.room.code;
     try {
@@ -608,18 +641,21 @@
     }
   });
 
-  $('btn-start').addEventListener('click', () => socket.emit('startGame'));
-  $('btn-leave-lobby').addEventListener('click', leave);
-  $('btn-leave-game').addEventListener('click', leave);
-  $('btn-leave-end').addEventListener('click', leave);
-  $('btn-replay').addEventListener('click', () => socket.emit('restart'));
-  $('btn-roll').addEventListener('click', doRoll);
-  $('die').addEventListener('click', doRoll);
+  on('btn-start', 'click', () => socket.emit('startGame'));
+  on('btn-leave-lobby', 'click', leave);
+  on('btn-leave-game', 'click', leave);
+  on('btn-leave-end', 'click', leave);
+  on('btn-replay', 'click', () => socket.emit('restart'));
+  on('btn-roll', 'click', doRoll);
+  on('die', 'click', doRoll);
 
-  // Pseudo mémorisé et code de salle fourni par un lien d'invitation
-  try { $('name').value = localStorage.getItem('pc_name') || ''; } catch (e) { /* ignoré */ }
+  try {
+    const nameInput = $('name');
+    if (nameInput) nameInput.value = localStorage.getItem('pc_name') || '';
+  } catch (e) { /* ignoré */ }
   const invited = new URLSearchParams(location.search).get('room');
-  if (invited) $('code').value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const codeInput = $('code');
+  if (invited && codeInput) codeInput.value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
   buildDie();
   buildBoard();
