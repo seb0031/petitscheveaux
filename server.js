@@ -21,26 +21,17 @@ app.get('/healthz', (req, res) => res.type('text').send('ok'));
 /* =====================================================================
  *  Constantes du jeu
  * ===================================================================== */
-// Couleurs, dans l'ordre horaire du plateau : 0 Jaune, 1 Bleu, 2 Rouge, 3 Vert
 const COLOR_NAMES = ['Jaune', 'Bleu', 'Rouge', 'Vert'];
-const RING_LEN = 56;                    // cases rondes du parcours extérieur
-const START_OFFSET = [0, 14, 28, 42];   // index sur l'anneau de la case départ de chaque couleur
-const TRACK_END = 55;                   // case ronde juste devant l'escalier
+const RING_LEN = 56;
+const START_OFFSET = [0, 14, 28, 42];
+const TRACK_END = 55;
 const STAIR_TOP = TRACK_END + 6;        // 61 = marche 6
 const GOAL_OUT = STAIR_TOP + 1;         // 62 = cheval sorti du jeu après un 6 sur la marche 6
-/*
- * Position d'un cheval (relative à sa couleur) :
- *   -1        écurie
- *   0..55     parcours (0 = case départ à flèche, 55 = case devant l'escalier)
- *   56..61    marches 1 à 6 de l'escalier
- *   62        sorti du jeu (victoire quand les 4 chevaux sont à 62)
- */
 
-// Délais (le mode FAST ne sert qu'aux tests automatisés)
 const FAST = process.env.PC_FAST === '1';
-const DICE_MS = FAST ? 0 : 900;         // durée de l'animation du dé côté client
-const NO_MOVE_MS = FAST ? 5 : 1500;     // pause avant de passer le tour si aucun coup
-const AUTO_MS = FAST ? 5 : 1600;        // délai de jeu automatique d'un joueur déconnecté
+const DICE_MS = FAST ? 0 : 900;
+const NO_MOVE_MS = FAST ? 5 : 1500;
+const AUTO_MS = FAST ? 5 : 1600;
 const LOBBY_GRACE_MS = 30 * 1000;
 const ROOM_IDLE_MS = 5 * 60 * 1000;
 
@@ -49,10 +40,6 @@ const ROOM_IDLE_MS = 5 * 60 * 1000;
  * ===================================================================== */
 const ringIndex = (color, pos) => (START_OFFSET[color] + pos) % RING_LEN;
 
-/**
- * Calcule le déplacement du cheval `h` de `color` avec le dé `d`.
- * Retourne null s'il est impossible, sinon { to, path, captures }.
- */
 function computeMove(g, color, h, d) {
   const mine = g.horses[color];
   if (!mine) return null;
@@ -61,13 +48,10 @@ function computeMove(g, color, h, d) {
   let to;
 
   if (p === -1) {
-    // Sortie d'écurie : uniquement avec un 6
     if (d !== 6) return null;
     to = 0;
     path.push(0);
   } else if (p >= TRACK_END) {
-    // Sur la case 55 ou dans l'escalier : il faut le chiffre exact de la marche suivante
-    // Sur la marche 6 (61), il faut un 6 pour sortir du jeu (62)
     if (p >= GOAL_OUT) return null;
     if (p === STAIR_TOP) {
       if (d !== 6) return null;
@@ -84,17 +68,14 @@ function computeMove(g, color, h, d) {
       for (let i = p + 1; i <= t; i++) path.push(i);
       to = t;
     } else {
-      // Rebond : on va jusqu'à 55 puis on recule du surplus
       for (let i = p + 1; i <= TRACK_END; i++) path.push(i);
       to = 2 * TRACK_END - t;
       for (let i = TRACK_END - 1; i >= to; i--) path.push(i);
     }
   }
 
-  // Un seul cheval par case (et par marche) pour un même joueur, sauf une fois sorti du jeu
   if (to !== GOAL_OUT && mine.some((q, i) => i !== h && q === to)) return null;
 
-  // Capture : uniquement sur le parcours extérieur
   const captures = [];
   if (to <= TRACK_END) {
     const target = ringIndex(color, to);
@@ -140,7 +121,7 @@ function newGame(colors) {
     active: colors.slice(),
     horses,
     turn: colors[0],
-    phase: 'roll',          // roll | move | nomove | over
+    phase: 'roll',
     dice: null,
     valid: [],
     over: false,
@@ -309,7 +290,6 @@ function removePlayer(room, pid) {
   sendRoom(room);
 }
 
-/** Retire de la partie un joueur qui l'a quittée. */
 function forfeit(room, color, name) {
   const g = room.game;
   const idx = g.active.indexOf(color);
@@ -365,7 +345,6 @@ function doRoll(room, color) {
   }
 }
 
-/** Fin d'un tour sans coup possible (passage automatique). */
 function endTurn(room) {
   const g = room.game;
   if (!g || g.over || g.phase !== 'nomove') return;
@@ -425,7 +404,6 @@ function finish(room, winnerColor, event) {
   pushGame(room, event);
 }
 
-/** Un joueur déconnecté ne bloque pas la partie : on joue à sa place. */
 function scheduleAuto(room) {
   clearTimeout(room.autoTimer);
   const g = room.game;
@@ -460,7 +438,6 @@ io.on('connection', (socket) => {
   socket.data = {};
   const fail = (msg) => socket.emit('errorMsg', msg);
 
-  // Reprise de session après un rechargement ou une coupure réseau
   socket.on('rejoin', (data) => {
     try {
       const token = cleanToken(data && data.token);
@@ -621,7 +598,6 @@ io.on('connection', (socket) => {
   });
 });
 
-// Nettoyage des salles abandonnées
 setInterval(() => {
   const now = Date.now();
   for (const room of [...rooms.values()]) {
@@ -648,68 +624,56 @@ if (require.main === module) {
 }
 
 module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
-```[cite: 5]
+```[cite: 8]
 
-### 2. `public/client.js` complet
+### 2. `public/client.js`
 
 ```js
 (() => {
   'use strict';
 
-  /* =====================================================================
-   *  Géométrie du plateau (grille 15x15, lignes/colonnes 0..14)
-   * ===================================================================== */
   const COLOR_NAMES = ['Jaune', 'Bleu', 'Rouge', 'Vert'];
   const START_OFFSET = [0, 14, 28, 42];
   const GOAL_OUT = 62;
-  const CELL = 100 / 15;   // taille d'une case, en % du plateau
-  const PAWN = 6;          // taille d'un pion, en % du plateau
-  const STEP_MS = 230;     // durée d'un saut de case
-  const DICE_MS = 900;     // durée de l'animation du dé
+  const CELL = 100 / 15;
+  const PAWN = 6;
+  const STEP_MS = 230;
+  const DICE_MS = 900;
   const GLYPH = '\u265E\uFE0E';
   const FACES = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
-  // Parcours extérieur : 56 cases rondes dans le sens horaire (14 par couleur)
   const RING = [];
   const ring = (r, c) => RING.push([r, c]);
-  // Jaune : (6,0) -> (6,6) -> (0,6) -> (0,7)
   for (let c = 0; c <= 6; c++) ring(6, c);
   for (let r = 5; r >= 0; r--) ring(r, 6);
   ring(0, 7);
-  // Bleu : (0,8) -> (6,8) -> (6,14) -> (7,14)
   for (let r = 0; r <= 6; r++) ring(r, 8);
   for (let c = 9; c <= 14; c++) ring(6, c);
   ring(7, 14);
-  // Rouge : (8,14) -> (8,8) -> (14,8) -> (14,7)
   for (let c = 14; c >= 8; c--) ring(8, c);
   for (let r = 9; r <= 14; r++) ring(r, 8);
   ring(14, 7);
-  // Vert : (14,6) -> (8,6) -> (8,0) -> (7,0)
   for (let r = 14; r >= 8; r--) ring(r, 6);
   for (let c = 5; c >= 0; c--) ring(8, c);
   ring(7, 0);
 
-  // Escaliers (marches 1 à 6, vers le centre)
   const STAIRS = [
     [1, 2, 3, 4, 5, 6].map((c) => [7, c]),
     [1, 2, 3, 4, 5, 6].map((r) => [r, 7]),
     [13, 12, 11, 10, 9, 8].map((c) => [7, c]),
     [13, 12, 11, 10, 9, 8].map((r) => [r, 7]),
   ];
-  // Écuries 6x6 (coin haut-gauche) et emplacements des 4 chevaux
   const STABLES = [[0, 0], [0, 9], [9, 9], [9, 0]];
   const SLOTS = [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]];
-  // Zone « sortis » autour du centre pour les chevaux à pos >= 62
   const OUT_SLOTS = [
-    [6.4, 6.4],   // Jaune
-    [6.4, 7.6],   // Bleu
-    [7.6, 7.6],   // Rouge
-    [7.6, 6.4],   // Vert
+    [6.4, 6.4],
+    [6.4, 7.6],
+    [7.6, 7.6],
+    [7.6, 6.4],
   ];
 
   const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  /** Coordonnées [ligne, colonne] (éventuellement fractionnaires) d'un cheval. */
   function coordsOf(color, pos, horse) {
     if (pos === -1) return [STABLES[color][0] + SLOTS[horse][0], STABLES[color][1] + SLOTS[horse][1]];
     if (pos <= 55) return RING[(START_OFFSET[color] + pos) % 56];
@@ -721,9 +685,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     return STAIRS[color][pos - 56];
   }
 
-  /* =====================================================================
-   *  Utilitaires
-   * ===================================================================== */
   const $ = (id) => document.getElementById(id);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function el(tag, cls, parent) {
@@ -756,20 +717,57 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
   }
 
+  let audioCtx = null;
+  let muted = false;
+  try { muted = localStorage.getItem('pc_muted') === '1'; } catch (e) { /* ignoré */ }
+
+  function unlockAudio() {
+    if (muted) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  }
+
+  function tone(freq, duration, type = 'sine', gainPeak = 0.08, delay = 0) {
+    if (muted || !audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  const sfx = {
+    diceTick: () => tone(520 + Math.random() * 140, 0.04, 'triangle', 0.05),
+    hop:      () => tone(340, 0.06, 'sine', 0.05),
+    exitOut:  () => { tone(523, 0.12, 'triangle', 0.09, 0); tone(784, 0.18, 'triangle', 0.09, 0.09); },
+    capture:  () => { tone(240, 0.14, 'sawtooth', 0.07, 0); tone(140, 0.2, 'sawtooth', 0.07, 0.08); },
+    win:      () => {
+      [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.09, i * 0.1));
+    },
+  };
+
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
   function showScreen(name) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + name));
   }
 
-  /* =====================================================================
-   *  État
-   * ===================================================================== */
   const S = {
     token: getToken(),
     pid: null,
-    room: null,     // { code, state, hostPid, players }
-    snap: null,     // dernier état de partie reçu
-    busy: false,    // animation en cours
-    waiting: false, // action envoyée, réponse du serveur attendue
+    room: null,
+    snap: null,
+    busy: false,
+    waiting: false,
   };
 
   const sortedPlayers = () => (S.room ? S.room.players.slice().sort((a, b) => a.color - b.color) : []);
@@ -780,9 +778,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   };
   const nameOfColor = (c) => (playerByColor(c) || {}).name || COLOR_NAMES[c];
 
-  /* =====================================================================
-   *  Construction du plateau
-   * ===================================================================== */
   const pawns = {};
   let boardBuilt = false;
 
@@ -812,11 +807,11 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     RING.forEach(([r, c], i) => {
       const seg = Math.floor(i / 14);
       const k = i % 14;
-      const col = k === 13 ? (seg + 1) % 4 : seg;   // dernière case : couleur de l'escalier qu'elle dessert
+      const col = k === 13 ? (seg + 1) % 4 : seg;
       const cell = el('div', 'cell c' + col, grid);
       place(cell, r, c);
       const dot = el('i', 'dot-r', cell);
-      if (k === 0) {                                // case départ avec flèche blanche
+      if (k === 0) {
         dot.innerHTML = ARROW;
         dot.firstChild.style.transform = 'rotate(' + seg * 90 + 'deg)';
       }
@@ -848,9 +843,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     boardBuilt = true;
   }
 
-  /* =====================================================================
-   *  Dé
-   * ===================================================================== */
   let pips = [];
   function buildDie() {
     const die = $('die');
@@ -868,15 +860,13 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     const t0 = performance.now();
     while (performance.now() - t0 < DICE_MS) {
       setFace(1 + Math.floor(Math.random() * 6));
+      sfx.diceTick();
       await sleep(80);
     }
     die.classList.remove('rolling');
     setFace(value);
   }
 
-  /* =====================================================================
-   *  Animations de pions
-   * ===================================================================== */
   async function animateMove(ev) {
     const p = pawns[ev.color + '-' + ev.horse];
     p.classList.add('moving');
@@ -887,11 +877,15 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
       body.classList.remove('hop');
       void body.offsetWidth;
       body.classList.add('hop');
+      sfx.hop();
       await sleep(STEP_MS);
     }
     p.classList.remove('moving');
 
+    if (ev.to >= GOAL_OUT) sfx.exitOut();
+
     if (ev.captures && ev.captures.length) {
+      sfx.capture();
       const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]);
       hit.forEach((h) => h.classList.add('hit'));
       await sleep(380);
@@ -906,9 +900,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     }
   }
 
-  /* =====================================================================
-   *  Rendu
-   * ===================================================================== */
   function fallbackHorses() {
     const hs = [null, null, null, null];
     if (S.room) S.room.players.forEach((p) => { hs[p.color] = [-1, -1, -1, -1]; });
@@ -1021,6 +1012,7 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     const list = $('rank-list');
     list.innerHTML = '';
     const winner = rk[0];
+    if (winner) sfx.win();
     $('overlay-title').textContent = !winner ? 'Partie terminée'
       : winner.color === myColor() ? 'Bravo, tu as gagné !' : winner.name + ' remporte la partie !';
     rk.forEach((r, i) => {
@@ -1033,7 +1025,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   }
   const hideOverlay = () => $('overlay').classList.add('hidden');
 
-  /* ---------- Salon ---------- */
   function renderLobby() {
     const room = S.room;
     if (!room) return;
@@ -1072,19 +1063,17 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
       : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
   }
 
-  /* =====================================================================
-   *  Actions du joueur
-   * ===================================================================== */
   function lockWaiting() {
     S.waiting = true;
     renderAll();
-    setTimeout(() => {          // garde-fou si le serveur ignore l'action
+    setTimeout(() => {
       if (S.waiting) { S.waiting = false; renderAll(); }
     }, 3000);
   }
 
   function doRoll() {
     if (!canRoll()) return;
+    unlockAudio();
     socket.emit('roll');
     lockWaiting();
   }
@@ -1092,6 +1081,7 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   function onPawnClick(e) {
     const p = e.currentTarget;
     if (!p.classList.contains('valid') || S.busy || S.waiting) return;
+    unlockAudio();
     socket.emit('move', { horse: Number(p.dataset.horse) });
     lockWaiting();
   }
@@ -1111,9 +1101,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     resetToHome();
   }
 
-  /* =====================================================================
-   *  Réseau
-   * ===================================================================== */
   const socket = io();
 
   let chain = Promise.resolve();
@@ -1170,9 +1157,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
     }
   }));
 
-  /* =====================================================================
-   *  Interface
-   * ===================================================================== */
   function getName() {
     const n = $('name').value.trim();
     if (!n) {
@@ -1220,7 +1204,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   $('btn-roll').addEventListener('click', doRoll);
   $('die').addEventListener('click', doRoll);
 
-  // Pseudo mémorisé et code de salle fourni par un lien d'invitation
   try { $('name').value = localStorage.getItem('pc_name') || ''; } catch (e) { /* ignoré */ }
   const invited = new URLSearchParams(location.search).get('room');
   if (invited) $('code').value = invited.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -1228,4 +1211,6 @@ module.exports = { computeMove, validMoves, newGame, ringIndex, server, io };
   buildDie();
   buildBoard();
 })();
-```[cite: 6]
+```[cite: 7]
+
+Tu peux coller directement dans `server.js` et `public/client.js`, commit + push, puis vérifier le démarrage sur Render.
