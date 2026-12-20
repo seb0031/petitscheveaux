@@ -6,6 +6,7 @@
    * ===================================================================== */
   const COLOR_NAMES = ['Jaune', 'Bleu', 'Rouge', 'Vert'];
   const START_OFFSET = [0, 14, 28, 42];
+  const GOAL_OUT = 62;
   const CELL = 100 / 15;   // taille d'une case, en % du plateau
   const PAWN = 6;          // taille d'un pion, en % du plateau
   const STEP_MS = 230;     // durée d'un saut de case
@@ -43,6 +44,13 @@
   // Écuries 6x6 (coin haut-gauche) et emplacements des 4 chevaux
   const STABLES = [[0, 0], [0, 9], [9, 9], [9, 0]];
   const SLOTS = [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]];
+  // Zone « sortis » autour du centre pour les chevaux à pos >= 62
+  const OUT_SLOTS = [
+    [6.4, 6.4],   // Jaune
+    [6.4, 7.6],   // Bleu
+    [7.6, 7.6],   // Rouge
+    [7.6, 6.4],   // Vert
+  ];
 
   const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -50,6 +58,11 @@
   function coordsOf(color, pos, horse) {
     if (pos === -1) return [STABLES[color][0] + SLOTS[horse][0], STABLES[color][1] + SLOTS[horse][1]];
     if (pos <= 55) return RING[(START_OFFSET[color] + pos) % 56];
+    if (pos >= GOAL_OUT) {
+      const [r, c] = OUT_SLOTS[color];
+      const off = (horse - 1.5) * 0.22;
+      return [r + off * 0.35, c + off];
+    }
     return STAIRS[color][pos - 56];
   }
 
@@ -87,6 +100,49 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
   }
+
+  /* =====================================================================
+   *  Effets sonores (Web Audio API, sans fichiers externes)
+   * ===================================================================== */
+  let audioCtx = null;
+  let muted = false;
+  try { muted = localStorage.getItem('pc_muted') === '1'; } catch (e) { /* ignoré */ }
+
+  function unlockAudio() {
+    if (muted) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  }
+
+  function tone(freq, duration, type = 'sine', gainPeak = 0.08, delay = 0) {
+    if (muted || !audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  const sfx = {
+    diceTick: () => tone(520 + Math.random() * 140, 0.04, 'triangle', 0.05),
+    hop:      () => tone(340, 0.06, 'sine', 0.05),
+    exitOut:  () => { tone(523, 0.12, 'triangle', 0.09, 0); tone(784, 0.18, 'triangle', 0.09, 0.09); },
+    capture:  () => { tone(240, 0.14, 'sawtooth', 0.07, 0); tone(140, 0.2, 'sawtooth', 0.07, 0.08); },
+    win:      () => {
+      [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.09, i * 0.1));
+    },
+  };
+
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
 
   function showScreen(name) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + name));
@@ -200,6 +256,7 @@
     const t0 = performance.now();
     while (performance.now() - t0 < DICE_MS) {
       setFace(1 + Math.floor(Math.random() * 6));
+      sfx.diceTick();
       await sleep(80);
     }
     die.classList.remove('rolling');
@@ -219,11 +276,15 @@
       body.classList.remove('hop');
       void body.offsetWidth;
       body.classList.add('hop');
+      sfx.hop();
       await sleep(STEP_MS);
     }
     p.classList.remove('moving');
 
+    if (ev.to >= GOAL_OUT) sfx.exitOut();
+
     if (ev.captures && ev.captures.length) {
+      sfx.capture();
       const hit = ev.captures.map((cp) => pawns[cp.color + '-' + cp.horse]);
       hit.forEach((h) => h.classList.add('hit'));
       await sleep(380);
@@ -326,7 +387,7 @@
       el('span', 'dot', li);
       el('span', 'pname', li).textContent = p.name + (p.pid === S.pid ? ' (toi)' : '');
       if (!p.connected) el('span', 'tag', li).textContent = 'hors ligne';
-      if (hs) el('span', 'pmeta', li).textContent = 'escalier ' + hs.filter((q) => q >= 56).length + '/4';
+      if (hs) el('span', 'pmeta', li).textContent = 'sortis ' + hs.filter((q) => q >= GOAL_OUT).length + '/4';
     }
   }
 
@@ -353,13 +414,14 @@
     const list = $('rank-list');
     list.innerHTML = '';
     const winner = rk[0];
+    if (winner) sfx.win();
     $('overlay-title').textContent = !winner ? 'Partie terminée'
       : winner.color === myColor() ? 'Bravo, tu as gagné !' : winner.name + ' remporte la partie !';
     rk.forEach((r, i) => {
       const li = el('li', 'c' + r.color, list);
       el('span', 'place', li).textContent = i === 0 ? '1er' : (i + 1) + 'e';
       el('span', 'pname', li).textContent = r.name;
-      el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'escalier ' + r.home + '/4';
+      el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'sortis ' + r.home + '/4';
     });
     $('overlay').classList.remove('hidden');
   }
@@ -417,6 +479,7 @@
 
   function doRoll() {
     if (!canRoll()) return;
+    unlockAudio();
     socket.emit('roll');
     lockWaiting();
   }
@@ -424,6 +487,7 @@
   function onPawnClick(e) {
     const p = e.currentTarget;
     if (!p.classList.contains('valid') || S.busy || S.waiting) return;
+    unlockAudio();
     socket.emit('move', { horse: Number(p.dataset.horse) });
     lockWaiting();
   }
