@@ -1,0 +1,17 @@
+{
+  "name": "petits-chevaux-en-ligne",
+  "version": "1.0.0",
+  "description": "Jeu des Petits Chevaux multijoueur en ligne (2 à 4 joueurs) - Node.js, Express, Socket.io",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
