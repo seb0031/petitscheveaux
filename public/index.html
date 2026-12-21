@@ -42,6 +42,7 @@
   <!-- ===== Salon d'attente ===== -->
   <main id="screen-lobby" class="screen">
     <section class="card lobby">
+      <button class="notif-btn" type="button"></button>
       <button class="sound-btn" type="button"></button>
       <h2>Salon d'attente</h2>
       <p class="hint">Partage ce code pour inviter jusqu'à 3 amis.</p>
@@ -72,10 +73,10 @@
       <aside class="side">
         <div class="topline">
           <span>Salle <b id="game-code">----</b></span>
-          <span class="tl-actions"><button class="sound-btn" type="button"></button><button id="btn-leave-game" class="btn ghost small" type="button">Quitter</button></span>
+          <span class="tl-actions"><button class="notif-btn" type="button"></button><button class="sound-btn" type="button"></button><button id="btn-leave-game" class="btn ghost small" type="button">Quitter</button></span>
         </div>
 
-        <div class="status"><span id="status-chip" class="dot c0"></span><span id="status-text">Préparation de la partie…</span></div>
+        <div id="status" class="status"><span id="status-chip" class="dot c0"></span><span id="status-text">Préparation de la partie…</span></div>
 
         <div class="dice-zone">
           <button id="die" class="die c0" type="button" aria-label="Lancer le dé"></button>

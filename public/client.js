@@ -12,7 +12,7 @@
   const DICE_MS = 900;     // durée de l'animation du dé
   const GLYPH = '\u265E\uFE0E';
   const OUT = 62;          // cheval sorti du jeu
-  const REACTIONS = ['👏', '😱', '😂'];
+  const REACTIONS = ['👏', '😱', '😂', '😭', '😤'];
   const FACES = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
   // Parcours extérieur : 56 cases rondes dans le sens horaire (14 par couleur)
@@ -227,6 +227,60 @@
   })();
 
   /* =====================================================================
+   *  Notifications « À toi de jouer ! » (optionnelles, bouton cloche) quand la page est en
+   *  arrière-plan. Nécessite l'autorisation de l'utilisateur et un service worker (/sw.js).
+   * ===================================================================== */
+  const Notif = (() => {
+    const supported = 'Notification' in window && 'serviceWorker' in navigator;
+    let on = false;
+    let shown = false;
+    try { on = localStorage.getItem('pc_notif') === '1'; } catch (e) { /* ignoré */ }
+    const save = () => { try { localStorage.setItem('pc_notif', on ? '1' : '0'); } catch (e) { /* ignoré */ } };
+    const enabled = () => supported && on && Notification.permission === 'granted';
+
+    async function registration() {
+      try {
+        return (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('/sw.js'));
+      } catch (e) {
+        return null;
+      }
+    }
+    return {
+      supported,
+      enabled,
+      // À appeler depuis un clic : le navigateur n'affiche la demande d'autorisation qu'à cette condition
+      async enable() {
+        if (!supported) return 'unsupported';
+        let perm = Notification.permission;
+        if (perm === 'default') perm = await Notification.requestPermission();
+        if (perm !== 'granted') return perm;
+        await registration();
+        on = true;
+        save();
+        return 'granted';
+      },
+      disable() { on = false; save(); },
+      async show() {
+        if (!enabled()) return;
+        try {
+          const reg = await registration();
+          if (!reg || !reg.showNotification) return;
+          await reg.showNotification('Petits chevaux', { body: 'À toi de jouer !', tag: 'pc-turn', renotify: true, vibrate: [200, 100, 200] });
+          shown = true;
+        } catch (e) { /* ignoré */ }
+      },
+      async clear() {
+        if (!shown) return;
+        shown = false;
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && reg.getNotifications) (await reg.getNotifications({ tag: 'pc-turn' })).forEach((n) => n.close());
+        } catch (e) { /* ignoré */ }
+      },
+    };
+  })();
+
+  /* =====================================================================
    *  Alerte de tour : titre qui clignote quand l'onglet n'est pas au premier plan,
    *  et vibration (téléphones Android, page visible : les navigateurs bloquent
    *  la vibration d'une page en arrière-plan).
@@ -252,6 +306,7 @@
     }
     // Retour sur la page alors que c'est toujours à nous de jouer : on arrête le clignotement et on vibre
     function back() {
+      Notif.clear();
       if (!flash) return;
       unflash();
       buzz();
@@ -259,8 +314,11 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
     window.addEventListener('focus', back);
     return {
-      turn() { buzz(); if (away()) startFlash(); },
-      stop() { if (flash) unflash(); },
+      turn() {
+        buzz();
+        if (away()) { startFlash(); Notif.show(); }
+      },
+      stop() { if (flash) unflash(); Notif.clear(); },
     };
   })();
 
@@ -479,10 +537,13 @@
     const s = S.snap;
     const chip = $('status-chip');
     const txt = $('status-text');
+    const box = $('status');
+    box.className = 'status';
     if (!s) { txt.textContent = 'Préparation de la partie…'; return; }
     chip.className = 'dot c' + s.turn;
     if (s.over) { txt.textContent = 'Partie terminée'; return; }
     const mine = s.turn === myColor();
+    box.className = 'status c' + s.turn + (mine ? ' mine' : '');
     const who = nameOfColor(s.turn);
     if (s.phase === 'roll') {
       txt.textContent = mine ? 'À toi de lancer le dé !' : who + ' va lancer le dé…';
@@ -860,6 +921,29 @@
       });
     });
   });
+
+  // Cloche : notifications quand la page est en arrière-plan (masquée si le navigateur ne les gère pas)
+  function renderNotifButtons() {
+    document.querySelectorAll('.notif-btn').forEach((b) => {
+      b.hidden = !Notif.supported;
+      b.textContent = Notif.enabled() ? '\uD83D\uDD14' : '\uD83D\uDD15';
+      b.setAttribute('aria-pressed', String(Notif.enabled()));
+      b.setAttribute('aria-label', Notif.enabled() ? 'Désactiver les notifications' : 'Activer les notifications de tour');
+    });
+  }
+  document.querySelectorAll('.notif-btn').forEach((b) => b.addEventListener('click', async () => {
+    if (Notif.enabled()) {
+      Notif.disable();
+      toast('Notifications désactivées.');
+    } else {
+      const r = await Notif.enable();
+      toast(r === 'granted' ? 'Notifications activées : tu seras prévenu quand c’est ton tour.'
+        : r === 'denied' ? 'Notifications bloquées : autorise-les dans les réglages du navigateur.'
+        : 'Les notifications ne sont pas disponibles sur cet appareil.');
+    }
+    renderNotifButtons();
+  }));
+  renderNotifButtons();
 
   // Son : le navigateur exige un geste de l'utilisateur avant de jouer de l'audio
   ['pointerup', 'touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), { passive: true }));

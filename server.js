@@ -41,7 +41,7 @@ const NO_MOVE_MS = FAST ? 5 : 1500;     // pause avant de passer le tour si aucu
 const AUTO_MS = FAST ? 5 : 1600;        // délai de jeu automatique d'un joueur déconnecté
 const AUTO_GRACE_MS = FAST ? 1500 : 20000; // temps laissé à un joueur déconnecté pour revenir avant qu'on joue à sa place
 const LOBBY_GRACE_MS = 30 * 1000;
-const REACTIONS = ['👏', '😱', '😂'];    // réactions rapides autorisées
+const REACTIONS = ['👏', '😱', '😂', '😭', '😤'];    // réactions rapides autorisées
 const KEEP_AWAKE_MS = Number(process.env.KEEP_AWAKE_MS) || 10 * 60 * 1000;
 const ROOM_IDLE_MS = 5 * 60 * 1000;
 
