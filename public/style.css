@@ -248,6 +248,24 @@ input:focus { border-color: var(--b); outline: none; }
   transition: box-shadow .25s ease;
 }
 .stable.turn { box-shadow: 0 0 0 1cqw var(--c); }
+.stable-name {
+  position: absolute;
+  top: 1.2cqw;
+  left: 50%;
+  max-width: calc(100% - 3cqw);
+  padding: .5cqw 2cqw;
+  overflow: hidden;
+  color: var(--on);
+  font-size: 3.4cqw;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--c);
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+.stable.turn .stable-name { box-shadow: 0 0 0 .7cqw #fff, 0 0 0 1.3cqw var(--c); }
 .slot::after {
   content: "";
   position: absolute;

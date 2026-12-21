@@ -42,6 +42,9 @@ const AUTO_MS = FAST ? 5 : 1600;        // délai de jeu automatique d'un joueur
 const AUTO_GRACE_MS = FAST ? 1500 : 20000; // temps laissé à un joueur déconnecté pour revenir avant qu'on joue à sa place
 const LOBBY_GRACE_MS = 30 * 1000;
 const REACTIONS = ['👏', '😱', '😂', '😭', '😤'];    // réactions rapides autorisées
+// Identifiant de version : change à chaque démarrage. Un navigateur resté ouvert pendant un redéploiement
+// garde l'ancien code : en voyant l'identifiant changer, il se recharge tout seul.
+const BUILD_ID = Date.now().toString(36);
 const NUDGE_EMOJI = '😤';                // cette réaction fait aussi vibrer le joueur dont c'est le tour
 const NUDGE_COOLDOWN_MS = 3000;         // une seule vibration par salle toutes les 3 s (anti-harcèlement)
 const KEEP_AWAKE_MS = Number(process.env.KEEP_AWAKE_MS) || 10 * 60 * 1000;
@@ -464,6 +467,7 @@ function leaveOtherRooms(token, exceptCode) {
 
 io.on('connection', (socket) => {
   socket.data = {};
+  socket.emit('build', BUILD_ID);
   const fail = (msg) => socket.emit('errorMsg', msg);
 
   // Reprise de session après un rechargement ou une coupure réseau
@@ -636,4 +640,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { computeMove, validMoves, newGame, ringIndex, server, io, OUT, rooms };
+module.exports = { computeMove, validMoves, newGame, ringIndex, server, io, OUT, rooms, BUILD_ID };

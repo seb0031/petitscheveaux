@@ -290,8 +290,9 @@
     const base = document.title;
     let flash = null;
     const away = () => document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
+    // Retourne false si la vibration est indisponible (iPhone, ordinateur) ou bloquée par le navigateur
     function buzz(pattern) {
-      try { if (navigator.vibrate) navigator.vibrate(pattern || [120, 60, 120]); } catch (e) { /* non supporté */ }
+      try { return !!(navigator.vibrate && navigator.vibrate(pattern || [120, 60, 120])); } catch (e) { return false; }
     }
     function unflash() {
       clearInterval(flash);
@@ -321,8 +322,9 @@
       },
       // Un autre joueur s'impatiente (😤) : vibration plus longue ; si on est en arrière-plan, on réalerte aussi
       nudge() {
-        buzz([250, 80, 250, 80, 250]);
+        const vibrated = buzz([250, 80, 250, 80, 250]);
         if (away()) { startFlash(); Notif.show(); }
+        return vibrated;
       },
       stop() { if (flash) unflash(); Notif.clear(); },
     };
@@ -374,6 +376,7 @@
       const s = el('div', 'stable c' + k, grid);
       s.dataset.color = k;
       place(s, r, c, 6, 6);
+      el('div', 'stable-name', s);     // nom du joueur, rempli par renderStableNames()
       SLOTS.forEach(([sr, sc]) => place(el('div', 'slot c' + k, grid), r + sr, c + sc));
     });
 
@@ -591,9 +594,20 @@
     lines.forEach((t) => { el('li', '', ol).textContent = t; });
   }
 
+  /** Écrit le nom de chaque joueur en haut de son écurie (vide si la couleur n'est pas jouée). */
+  function renderStableNames() {
+    document.querySelectorAll('.stable').forEach((st) => {
+      const p = playerByColor(Number(st.dataset.color));
+      const label = st.firstChild;
+      label.textContent = p ? p.name : '';
+      label.hidden = !p;
+    });
+  }
+
   function renderAll(instant) {
     if (!S.room) return;
     $('game-code').textContent = S.room.code;
+    renderStableNames();
     renderPawns(instant);
     renderDie();
     renderStatus();
@@ -773,6 +787,15 @@
   socket.on('disconnect', () => setNet(true));
   socket.on('connect_error', () => setNet(true));
   socket.on('session', (d) => { S.pid = d.pid; });
+  // Le serveur a été redéployé : cette page tourne encore avec l'ancien code, on la recharge
+  let build = null;
+  socket.on('build', (id) => {
+    if (build && build !== id) {
+      toast('Nouvelle version du jeu : rechargement…');
+      setTimeout(() => location.reload(), 700);
+    }
+    build = id;
+  });
   socket.on('errorMsg', (m) => { S.waiting = false; toast(m); renderAll(); });
   socket.on('left', resetToHome);
   socket.on('noSession', () => {
