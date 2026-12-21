@@ -42,6 +42,8 @@ const AUTO_MS = FAST ? 5 : 1600;        // délai de jeu automatique d'un joueur
 const AUTO_GRACE_MS = FAST ? 1500 : 20000; // temps laissé à un joueur déconnecté pour revenir avant qu'on joue à sa place
 const LOBBY_GRACE_MS = 30 * 1000;
 const REACTIONS = ['👏', '😱', '😂', '😭', '😤'];    // réactions rapides autorisées
+const NUDGE_EMOJI = '😤';                // cette réaction fait aussi vibrer le joueur dont c'est le tour
+const NUDGE_COOLDOWN_MS = 3000;         // une seule vibration par salle toutes les 3 s (anti-harcèlement)
 const KEEP_AWAKE_MS = Number(process.env.KEEP_AWAKE_MS) || 10 * 60 * 1000;
 const ROOM_IDLE_MS = 5 * 60 * 1000;
 
@@ -416,6 +418,18 @@ function finish(room, winnerColor, event) {
   pushGame(room, event);
 }
 
+/** Fait vibrer uniquement le joueur dont c'est le tour (jamais l'expéditeur, jamais les autres). */
+function nudge(room, from, now) {
+  const g = room.game;
+  if (!g || g.over || room.state !== 'playing') return;
+  if (g.phase !== 'roll' && g.phase !== 'move') return;       // rien à presser si le tour passe tout seul
+  const target = playerByColor(room, g.turn);
+  if (!target || target.pid === from.pid || !target.connected || !target.socketId) return;
+  if (now - (room.lastNudge || 0) < NUDGE_COOLDOWN_MS) return;
+  room.lastNudge = now;
+  io.to(target.socketId).emit('nudge', { name: from.name, color: from.color });
+}
+
 /** Un joueur déconnecté ne bloque pas la partie : on joue à sa place. */
 function scheduleAuto(room) {
   clearTimeout(room.autoTimer);
@@ -557,6 +571,7 @@ io.on('connection', (socket) => {
     if (now - (player.lastReact || 0) < 400) return;   // anti-spam
     player.lastReact = now;
     io.to(room.code).emit('reaction', { pid: player.pid, name: player.name, color: player.color, emoji });
+    if (emoji === NUDGE_EMOJI) nudge(room, player, now);
   });
 
   // Test de connexion côté client (passage Wi-Fi <-> 4G)

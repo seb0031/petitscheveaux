@@ -199,6 +199,7 @@
       choose() { tone({ f: 660, d: 0.09, type: 'triangle', v: 0.18 }); },
       nomove() { tone({ f: 220, f2: 130, d: 0.3, type: 'triangle', v: 0.22 }); },
       pop() { tone({ f: 500, f2: 900, d: 0.09, v: 0.18 }); },
+      nudge() { [0, 0.2].forEach((t) => tone({ t, f: 240, f2: 150, d: 0.22, type: 'sawtooth', v: 0.16 })); },
       join() { tone({ f: 600, f2: 900, d: 0.1, v: 0.2 }); tone({ t: 0.09, f: 900, f2: 1200, d: 0.12, v: 0.18 }); },
       start() { [0, 4, 7, 12].forEach((n, i) => tone({ t: i * 0.1, f: note(n + 12), d: 0.2, type: 'square', v: 0.1 })); },
       win() {
@@ -289,8 +290,8 @@
     const base = document.title;
     let flash = null;
     const away = () => document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus());
-    function buzz() {
-      try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* non supporté */ }
+    function buzz(pattern) {
+      try { if (navigator.vibrate) navigator.vibrate(pattern || [120, 60, 120]); } catch (e) { /* non supporté */ }
     }
     function unflash() {
       clearInterval(flash);
@@ -316,6 +317,11 @@
     return {
       turn() {
         buzz();
+        if (away()) { startFlash(); Notif.show(); }
+      },
+      // Un autre joueur s'impatiente (😤) : vibration plus longue ; si on est en arrière-plan, on réalerte aussi
+      nudge() {
+        buzz([250, 80, 250, 80, 250]);
         if (away()) { startFlash(); Notif.show(); }
       },
       stop() { if (flash) unflash(); Notif.clear(); },
@@ -819,6 +825,11 @@
   }
 
   socket.on('reaction', showReaction);
+  socket.on('nudge', (n) => {          // reçu uniquement par le joueur dont c'est le tour
+    Alert.nudge();
+    Sound.play('nudge');
+    toast(n.name + ' s’impatiente ! \uD83D\uDE24');
+  });
 
   socket.on('game', (msg) => { notifyTurn(msg.snap); enqueue(handleGame(msg)); });
   const handleGame = (msg) => async () => {
