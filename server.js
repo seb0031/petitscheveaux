@@ -45,6 +45,8 @@ const REACTIONS = ['👏', '😱', '😂', '😭', '😤'];    // réactions rap
 // Identifiant de version : change à chaque démarrage. Un navigateur resté ouvert pendant un redéploiement
 // garde l'ancien code : en voyant l'identifiant changer, il se recharge tout seul.
 const BUILD_ID = Date.now().toString(36);
+const MAX_SPECTATORS = 10;              // spectateurs par salle
+const SPECTATOR_GRACE_MS = FAST ? 500 : 60 * 1000;   // temps laissé à un spectateur déconnecté pour revenir
 const NUDGE_EMOJI = '😤';                // cette réaction fait aussi vibrer le joueur dont c'est le tour
 const NUDGE_COOLDOWN_MS = 3000;         // une seule vibration par salle toutes les 3 s (anti-harcèlement)
 const KEEP_AWAKE_MS = Number(process.env.KEEP_AWAKE_MS) || 10 * 60 * 1000;
@@ -204,7 +206,22 @@ function addPlayer(room, name, token) {
   return p;
 }
 
-function attach(socket, room, player) {
+function addSpectator(room, name, token) {
+  const s = {
+    pid: crypto.randomBytes(4).toString('hex'),
+    token,
+    name,
+    connected: true,
+    socketId: null,
+    dropTimer: null,
+    lastReact: 0,
+  };
+  room.spectators.push(s);
+  return s;
+}
+
+/** Rattache la socket à un joueur ou à un spectateur de la salle. */
+function attach(socket, room, player, role = 'player') {
   if (player.socketId && player.socketId !== socket.id) {
     const old = io.sockets.sockets.get(player.socketId);
     if (old) {
@@ -219,7 +236,7 @@ function attach(socket, room, player) {
   socket.data.pid = player.pid;
   socket.data.code = room.code;
   socket.join(room.code);
-  socket.emit('session', { pid: player.pid, code: room.code });
+  socket.emit('session', { pid: player.pid, code: room.code, role });
 }
 
 function ctx(socket) {
@@ -228,12 +245,23 @@ function ctx(socket) {
   return player ? { room, player } : { room: null, player: null };
 }
 
+/** Comme ctx(), mais retrouve aussi les spectateurs. */
+function ctxAny(socket) {
+  const room = rooms.get(socket.data.code);
+  if (!room) return { room: null, member: null, spectator: false };
+  const p = room.players.find((x) => x.pid === socket.data.pid);
+  if (p) return { room, member: p, spectator: false };
+  const s = room.spectators.find((x) => x.pid === socket.data.pid);
+  return s ? { room, member: s, spectator: true } : { room: null, member: null, spectator: false };
+}
+
 function sendRoom(room) {
   io.to(room.code).emit('room', {
     code: room.code,
     state: room.state,
     hostPid: room.hostPid,
     players: room.players.map((p) => ({ pid: p.pid, name: p.name, color: p.color, connected: p.connected })),
+    spectators: room.spectators.filter((s) => s.connected).map((s) => s.name),
   });
 }
 
@@ -277,7 +305,31 @@ function clearTimers(room) {
 function destroyRoom(room) {
   clearTimers(room);
   room.players.forEach((p) => clearTimeout(p.dropTimer));
+  room.spectators.forEach((sp) => {
+    clearTimeout(sp.dropTimer);
+    const s = sp.socketId ? io.sockets.sockets.get(sp.socketId) : null;
+    if (s) {
+      s.leave(room.code);
+      s.data = {};
+      s.emit('errorMsg', 'La partie est terminée : la salle a été fermée.');
+      s.emit('left');
+    }
+  });
+  room.spectators = [];
   rooms.delete(room.code);
+}
+
+function removeSpectator(room, pid) {
+  const idx = room.spectators.findIndex((s) => s.pid === pid);
+  if (idx < 0) return;
+  const [sp] = room.spectators.splice(idx, 1);
+  clearTimeout(sp.dropTimer);
+  const s = sp.socketId ? io.sockets.sockets.get(sp.socketId) : null;
+  if (s) {
+    s.leave(room.code);
+    s.data = {};
+  }
+  sendRoom(room);
 }
 
 function removePlayer(room, pid) {
@@ -462,6 +514,9 @@ function leaveOtherRooms(token, exceptCode) {
     if (room.code === exceptCode) continue;
     const p = room.players.find((x) => x.token === token);
     if (p) removePlayer(room, p.pid);
+    if (rooms.get(room.code) !== room) continue;          // la salle a été fermée entre-temps
+    const sp = room.spectators.find((x) => x.token === token);
+    if (sp) removeSpectator(room, sp.pid);
   }
 }
 
@@ -477,8 +532,9 @@ io.on('connection', (socket) => {
     if (!token) { socket.emit('noSession'); return reply(false); }
     for (const room of rooms.values()) {
       const p = room.players.find((x) => x.token === token);
-      if (!p) continue;
-      attach(socket, room, p);
+      const sp = p ? null : room.spectators.find((x) => x.token === token);
+      if (!p && !sp) continue;
+      attach(socket, room, p || sp, p ? 'player' : 'spectator');
       sendRoom(room);
       if (room.game) sendGame(room, { type: 'sync' }, socket);
       return reply(true);
@@ -493,7 +549,7 @@ io.on('connection', (socket) => {
     if (!token) return fail('Session invalide : recharge la page.');
     if (!name) return fail('Entre un pseudo pour continuer.');
     leaveOtherRooms(token, null);
-    const room = { code: makeCode(), players: [], hostPid: null, state: 'lobby', game: null, timer: null, autoTimer: null, emptySince: null };
+    const room = { code: makeCode(), players: [], spectators: [], hostPid: null, state: 'lobby', game: null, timer: null, autoTimer: null, emptySince: null };
     rooms.set(room.code, room);
     const p = addPlayer(room, name, token);
     attach(socket, room, p);
@@ -517,7 +573,24 @@ io.on('connection', (socket) => {
       if (room.game) sendGame(room, { type: 'sync' }, socket);
       return;
     }
-    if (room.state !== 'lobby') return fail('Cette partie a déjà commencé.');
+    // Déjà spectateur de cette salle (rechargement de page, changement de réseau) : on reprend sa place
+    let sp = room.spectators.find((x) => x.token === token);
+    if (sp) {
+      attach(socket, room, sp, 'spectator');
+      sendRoom(room);
+      if (room.game) sendGame(room, { type: 'sync' }, socket);
+      return;
+    }
+    // Partie déjà lancée : on la rejoint en spectateur
+    if (room.state !== 'lobby') {
+      if (room.spectators.length >= MAX_SPECTATORS) return fail(`Trop de spectateurs sur cette partie (${MAX_SPECTATORS} maximum).`);
+      leaveOtherRooms(token, code);
+      sp = addSpectator(room, name, token);
+      attach(socket, room, sp, 'spectator');
+      sendRoom(room);
+      if (room.game) sendGame(room, { type: 'sync' }, socket);
+      return;
+    }
     if (room.players.length >= 4) return fail('La salle est pleine (4 joueurs maximum).');
     leaveOtherRooms(token, code);
     p = addPlayer(room, name, token);
@@ -569,21 +642,21 @@ io.on('connection', (socket) => {
 
   // Réactions rapides : un emoji visible par toute la salle
   socket.on('react', (emoji) => {
-    const { room, player } = ctx(socket);
+    const { room, member, spectator } = ctxAny(socket);
     if (!room || !REACTIONS.includes(emoji)) return;
     const now = Date.now();
-    if (now - (player.lastReact || 0) < 400) return;   // anti-spam
-    player.lastReact = now;
-    io.to(room.code).emit('reaction', { pid: player.pid, name: player.name, color: player.color, emoji });
-    if (emoji === NUDGE_EMOJI) nudge(room, player, now);
+    if (now - (member.lastReact || 0) < 400) return;   // anti-spam
+    member.lastReact = now;
+    io.to(room.code).emit('reaction', { pid: member.pid, name: member.name, color: spectator ? null : member.color, spectator, emoji });
+    if (emoji === NUDGE_EMOJI && !spectator) nudge(room, member, now);   // un spectateur ne fait jamais vibrer un joueur
   });
 
   // Test de connexion côté client (passage Wi-Fi <-> 4G)
   socket.on('hb', (ack) => { if (typeof ack === 'function') ack(true); });
 
   socket.on('leaveRoom', (data) => {
-    const { room, player } = ctx(socket);
-    if (room && player) removePlayer(room, player.pid);
+    const { room, member, spectator } = ctxAny(socket);
+    if (room && member) { if (spectator) removeSpectator(room, member.pid); else removePlayer(room, member.pid); }
     // Si le départ a été envoyé après une reconnexion, la socket n'est pas encore rattachée : on retrouve le joueur par son jeton
     const token = cleanToken(data && data.token);
     if (token) leaveOtherRooms(token, null);
@@ -592,6 +665,18 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    const a = ctxAny(socket);
+    if (a.spectator) {                      // spectateur : on garde sa place un moment, puis on le retire
+      const sp = a.member;
+      if (sp.socketId !== socket.id) return;
+      sp.connected = false;
+      sp.socketId = null;
+      sp.dropTimer = setTimeout(() => {
+        if (rooms.get(a.room.code) === a.room && !sp.connected) removeSpectator(a.room, sp.pid);
+      }, SPECTATOR_GRACE_MS);
+      sendRoom(a.room);
+      return;
+    }
     const { room, player } = ctx(socket);
     if (!room || player.socketId !== socket.id) return;
     player.connected = false;

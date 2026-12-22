@@ -31,7 +31,7 @@
 
       <button id="btn-create" class="btn primary" type="button">Créer une salle</button>
 
-      <p class="or">Un ami t'a donné un code ?</p>
+      <p class="or">Un ami t'a donné un code ? Tu rejoins la salle, ou tu regardes la partie si elle a déjà commencé.</p>
       <div class="join-row">
         <input id="code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Code de la salle">
         <button id="btn-join" class="btn" type="button">Rejoindre</button>
@@ -54,7 +54,7 @@
       <h3>Joueurs</h3>
       <ul id="lobby-players" class="plist"></ul>
 
-      <h3>Ta couleur</h3>
+      <h3 id="lobby-color-title">Ta couleur</h3>
       <div id="color-picker" class="colors"></div>
 
       <button id="btn-start" class="btn primary" type="button" disabled>Lancer la partie</button>
@@ -76,6 +76,8 @@
           <span class="tl-actions"><button class="notif-btn" type="button"></button><button class="sound-btn" type="button"></button><button id="btn-leave-game" class="btn ghost small" type="button">Quitter</button></span>
         </div>
 
+        <p id="spec-banner" class="spec-banner" hidden>&#128064; Tu regardes la partie en spectateur.</p>
+
         <div id="status" class="status"><span id="status-chip" class="dot c0"></span><span id="status-text">Préparation de la partie…</span></div>
 
         <div class="dice-zone">
@@ -86,6 +88,7 @@
         <div class="reactions" role="group" aria-label="Réactions rapides"></div>
 
         <ul id="game-players" class="plist"></ul>
+        <p id="spectators" class="spectators" hidden></p>
         <ol id="log" class="log" aria-label="Journal de la partie"></ol>
       </aside>
     </div>

@@ -340,6 +340,7 @@
     snap: null,     // dernier état de partie reçu
     busy: false,    // animation en cours
     waiting: false, // action envoyée, réponse du serveur attendue
+    spectator: false, // true : on regarde la partie sans jouer
   };
 
   const sortedPlayers = () => (S.room ? S.room.players.slice().sort((a, b) => a.color - b.color) : []);
@@ -613,7 +614,19 @@
     renderStatus();
     renderPlayers();
     renderLog();
+    renderSpectators();
+    $('btn-roll').hidden = S.spectator;
     $('btn-roll').disabled = !canRoll();
+  }
+
+  /** Bandeau « tu regardes » pour les spectateurs + liste des spectateurs pour tout le monde. */
+  function renderSpectators() {
+    const names = (S.room && S.room.spectators) || [];
+    $('spec-banner').hidden = !S.spectator;
+    const line = $('spectators');
+    line.hidden = names.length === 0;
+    const shown = names.slice(0, 4).join(', ') + (names.length > 4 ? ' +' + (names.length - 4) : '');
+    line.textContent = '\uD83D\uDC40 ' + names.length + (names.length > 1 ? ' spectateurs : ' : ' spectateur : ') + shown;
   }
 
   function showOverlay(snap) {
@@ -629,6 +642,7 @@
       el('span', 'pname', li).textContent = r.name;
       el('span', 'pmeta', li).textContent = r.out ? 'a quitté' : 'sortis ' + r.done + '/4';
     });
+    $('btn-replay').hidden = S.spectator;      // seuls les joueurs relancent une partie
     $('overlay').classList.remove('hidden');
   }
   const hideOverlay = () => $('overlay').classList.add('hidden');
@@ -643,10 +657,10 @@
 
   function showReaction(r) {
     const layer = $('react-layer');
-    const f = el('div', 'float c' + r.color, layer);
+    const f = el('div', 'float ' + (r.spectator ? 'spec' : 'c' + r.color), layer);
     f.style.left = 12 + Math.random() * 70 + '%';
     el('b', '', f).textContent = r.emoji;
-    el('span', '', f).textContent = r.name;
+    el('span', '', f).textContent = (r.spectator ? '\uD83D\uDC40 ' : '') + r.name;
     Sound.play('pop');
     while (layer.children.length > 12) layer.removeChild(layer.firstChild);
     setTimeout(() => f.remove(), 2600);
@@ -684,9 +698,11 @@
 
     const isHost = room.hostPid === S.pid;
     const host = room.players.find((p) => p.pid === room.hostPid);
+    $('color-picker').hidden = S.spectator;
+    $('lobby-color-title').hidden = S.spectator;
     $('btn-start').hidden = !isHost;
     $('btn-start').disabled = !(isHost && room.players.length >= 2);
-    $('lobby-hint').textContent = isHost
+    $('lobby-hint').textContent = S.spectator ? 'Tu es spectateur : tu verras la partie démarrer ici.' : isHost
       ? (room.players.length < 2 ? 'Il faut au moins 2 joueurs pour lancer la partie.' : 'Lance la partie quand tout le monde est là.')
       : 'En attente de ' + (host ? host.name : "l'hôte") + '…';
   }
@@ -719,6 +735,8 @@
     S.room = null;
     S.snap = null;
     S.pid = null;
+    S.spectator = false;
+    $('spec-banner').hidden = true;
     S.busy = false;
     S.waiting = false;
     alertPrev = null;
@@ -786,7 +804,12 @@
   socket.on('connect', () => { setNet(false); socket.emit('rejoin', { token: S.token }); });
   socket.on('disconnect', () => setNet(true));
   socket.on('connect_error', () => setNet(true));
-  socket.on('session', (d) => { S.pid = d.pid; });
+  socket.on('session', (d) => {
+    S.pid = d.pid;
+    S.spectator = d.role === 'spectator';
+    if (S.spectator && !S.room) toast('Tu regardes la partie en spectateur.');
+    renderNotifButtons();
+  });
   // Le serveur a été redéployé : cette page tourne encore avec l'ancien code, on la recharge
   let build = null;
   socket.on('build', (id) => {
@@ -815,6 +838,7 @@
       showScreen('lobby');
       renderLobby();
     } else {
+      if (prev && prev.code === room.code && prev.state !== 'lobby' && (room.spectators || []).length > (prev.spectators || []).length) Sound.play('join');
       showScreen('game');
       if (!boardBuilt) buildBoard();
       renderAll();
@@ -827,7 +851,7 @@
     if (snap.over) {
       if (event && event.type !== 'sync') {
         const w = snap.ranking && snap.ranking[0];
-        Sound.play(w && w.color === mc ? 'win' : 'lose');
+        Sound.play(S.spectator || (w && w.color === mc) ? 'win' : 'lose');
       }
       return;
     }
@@ -959,7 +983,7 @@
   // Cloche : notifications quand la page est en arrière-plan (masquée si le navigateur ne les gère pas)
   function renderNotifButtons() {
     document.querySelectorAll('.notif-btn').forEach((b) => {
-      b.hidden = !Notif.supported;
+      b.hidden = !Notif.supported || S.spectator;    // inutile pour un spectateur
       b.textContent = Notif.enabled() ? '\uD83D\uDD14' : '\uD83D\uDD15';
       b.setAttribute('aria-pressed', String(Notif.enabled()));
       b.setAttribute('aria-label', Notif.enabled() ? 'Désactiver les notifications' : 'Activer les notifications de tour');
